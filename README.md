@@ -90,16 +90,22 @@ En la pestaña **Resumen**, debajo de la precisión de cada jugador aparece **«
 (después de Sacrificios) una sección **💡 Consejos de entrenamiento** con un selector para ver los consejos de cada bando.
 Las jugadas de los consejos se pueden pulsar para verlas en el tablero.
 
-**Desempeño estimado (Elo).** Es un promedio de dos estimaciones (código en `src/coach.ts`):
+**Desempeño estimado (Elo).** Es una estimación aproximada de *una sola partida* (código en `src/coach.ts`).
+Una precisión alta no significa automáticamente un Elo alto: en una partida tranquila es habitual ver un 85–90 %
+sin haber jugado a nivel de maestro. Un 88 % en una sola partida suele corresponder más o menos a 1800–2000, no a 2600.
 
-1. *Por la precisión*: interpolación lineal por tramos sobre una escalera calibrada con las precisiones medianas por
-   nivel de rating publicadas para Lichess blitz (explainmychess.com, base abierta de Lichess 2026-09, misma fórmula de
-   precisión que esta app) y chess.com blitz. Ej.: 77,4 % → ~1500 · 83,4 % → ~2300.
-2. *Por la pérdida media en centipeones (ACPL)*: `Elo = 5189 − 849 · ln(ACPL en centipeones)`, curva calibrada sobre
-   14.307 partidas de Lichess. Las evaluaciones se limitan a ±1000 cp; no se cuentan jugadas de libro ni forzadas.
+1. *Estimación bruta*, si el PGN no trae un rating creíble: promedio de
+   - una escalera conservadora de precisión → Elo (88 % ≈ 1950), y
+   - una escalera de pérdida media en centipeones (p. ej. 77 cp ≈ 1500), también comprimida en la cola alta.
+2. *Ancla con el Elo del PGN* (parecido a la «Game Rating» de chess.com), cuando WhiteElo/BlackElo son usables.
+   Se ignoran títulos BOT/COMPUTER y ratings ≥ 3000 (el 3000 inicial de una cuenta BOT de Lichess).
+   Si los dos bandos tienen Elo, se parte de ese rating, se ajusta según el resultado frente al rival y según
+   la diferencia de precisión, y no puede alejarse más de ±400 puntos. Si solo un bando lo tiene, se promedia
+   con la estimación bruta, también limitado a ±400.
+3. Si hay menos de 10 jugadas no triviales (ni de libro ni forzadas), el número se acerca a 1500 y aparece la
+   nota «poca muestra».
 
-Es una estimación aproximada de **una sola partida** (parecida a la «Game Rating» de chess.com, cuya fórmula no es pública)
-y puede variar varios cientos de puntos entre partidas. No usa el Elo de los jugadores.
+Puede variar varios cientos de puntos entre partidas.
 
 **Consejos de entrenamiento.** Se basan solo en la evaluación del motor (Errores y Errores graves). Salirse del libro no
 cuenta como error. Patrones detectados:
@@ -117,8 +123,8 @@ Cada consejo sugiere qué entrenar (práctica de finales y puzzles por tema de L
 
 En **Mis gambitos**, si abriste partidas desde ahí y las analizaste, aparece **🎯 Tus debilidades más repetidas**.
 
-Pruebas: `npm test` (cálculo del Elo y detección de consejos con la partida Alejandro vs Grokie; el análisis de Stockfish
-a profundidad 20 está guardado en `tests/fixture-evals-alejandro-vs-grokie.json`).
+Pruebas: `npm test` (cálculo del Elo —incluida una partida tipo Fritz con ancla— y detección de consejos con la partida
+Alejandro vs Grokie; el análisis de Stockfish a profundidad 20 está guardado en `tests/fixture-evals-alejandro-vs-grokie.json`).
 
 ## Sonidos
 

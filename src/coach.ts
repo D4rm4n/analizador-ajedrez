@@ -3,80 +3,116 @@ import { winFor } from './analysis';
 import type { Color, MoveAnalysis, ParsedGame, PlyMove, PositionEval, Score } from './types';
 
 /* =====================================================================
- * Desempeño estimado (Elo) a partir de la precisión de la partida
+ * Desempeño estimado (Elo) de UNA partida
  * =====================================================================
  *
- * Entrada: la precisión de la partida (0–100) que ya calcula la app con la
- * fórmula de Lichess (probabilidad de ganar → precisión por jugada → media
- * ponderada por volatilidad + media armónica). Ver gameAccuracy() en analysis.ts.
+ * Una precisión alta en una sola partida no significa un Elo alto: en una
+ * partida tranquila y equilibrada (o contra un rival que no aprieta) es
+ * habitual ver un 85–90 % sin haber jugado a nivel de maestro. Por eso esta
+ * estimación es conservadora y, si el PGN trae un rating creíble, lo usa
+ * como ancla.
  *
- * Conversión precisión → Elo: interpolación lineal por tramos sobre una
- * "escalera" calibrada con datos publicados de precisión media (mediana) por
- * nivel de rating:
- *   - Lichess, blitz (explainmychess.com, base abierta de Lichess 2026-09,
- *     precisión estilo Lichess, la misma que usa esta app):
- *       600–800: 67,9 · 800–1000: 71,6 · 1000–1200: 74,0 · 1200–1400: 75,7 ·
- *       1400–1600: 77,4 · 1600–1800: 78,5 · 1800–2000: 79,8 · 2000–2200: 81,3 ·
- *       2200–2400: 83,4 · 2400–2600: 84,7 · 2600–2800: 85,6
- *   - Chess.com, blitz (onepawn.io, mediana por rating): 1600: 80,0 · 1800: 81,1 · 2000: 82,2
- *   - Por debajo de 60 % de precisión la relación es muy débil (una partida mala
- *     de un jugador fuerte y una normal de uno flojo se parecen), así que ahí la
- *     escalera baja suave hasta un mínimo de 100.
+ * 1) Estimación "en bruto" (si no hay rating en el PGN)
+ *    a) Precisión → Elo, interpolación lineal por tramos. La escalera no
+ *       invierte las *medianas* de muchas partidas (eso manda un 88 % a
+ *       2600+, porque la mediana de un 2600 es ~86 %). En una sola partida
+ *       un 88 % suele estar más o menos entre 1800 y 2000. Referencias:
+ *       precisones típicas de chess.com / Lichess por nivel, comprimidas
+ *       en la cola alta para no premiar partidas tranquilas.
+ *    b) Pérdida media en centipeones (ACPL) → Elo, también por tramos,
+ *       inspirada en las pérdidas típicas por nivel en Lichess (p. ej.
+ *       ~77 cp ≈ 1500, ~110 cp ≈ 1300) y comprimida arriba: un ACPL bajo
+ *       en una partida silenciosa no basta para estimar 2500.
+ *    El bruto es el promedio de (a) y (b). Si falta el ACPL (menos de 5
+ *    jugadas juzgadas) se usa solo la precisión.
  *
- * Para que una partida con pocos errores gordos pero larga no se hunda por el tramo bajo de
- * la escalera, el Elo final promedia esta estimación con la de la pérdida media (ver estimatedElo).
+ * 2) Ancla con el Elo del PGN (parecido a la "Game Rating" de chess.com)
+ *    Se ignoran títulos BOT/COMPUTER y ratings ≥ 3000 (el 3000 inicial de
+ *    una cuenta BOT de Lichess).
+ *    - Si los dos bandos tienen un Elo usable: se parte del rating conocido,
+ *      se acerca a mitad de camino al "performance" clásico según el resultado
+ *      (tablas = Elo del rival; victoria = rival+400; derrota = rival−400)
+ *      y se suma 30 Elo por cada punto de precisión por encima del rival.
+ *      El resultado no puede alejarse más de ±400 del ancla.
+ *    - Si solo un bando tiene Elo usable: se promedia el bruto con ese ancla
+ *      y también se limita a ±400.
  *
- * Es una estimación aproximada de UNA partida (parecida a la "Game Rating" de
- * chess.com, cuya fórmula no es pública). Puede variar varios cientos de puntos
- * de una partida a otra. No usa el Elo de los jugadores.
+ * 3) Poca muestra: si hay menos de 10 jugadas no triviales (ni de libro ni
+ *    forzadas), la estimación se acerca a 1500 y se marca como de baja
+ *    confianza para mostrarlo en la interfaz.
+ *
+ * Es una estimación aproximada de una sola partida y puede variar varios
+ * cientos de puntos de una partida a otra.
  */
-const ELO_LADDER: [number, number][] = [
+
+export interface PerformanceEstimate {
+  elo: number;
+  /** menos de 10 jugadas no triviales */
+  lowConfidence: boolean;
+  /** se usó el Elo del PGN como ancla */
+  anchored: boolean;
+}
+
+/** Escalera conservadora precisión → Elo para UNA partida. 88 % ≈ 1950. */
+const ACC_LADDER: [number, number][] = [
   [0, 100],
-  [40, 300],
-  [50, 450],
-  [60, 650],
-  [67.9, 800],
-  [71.6, 950],
-  [74.0, 1100],
-  [75.7, 1300],
-  [77.4, 1500],
-  [78.5, 1700],
-  [80.0, 1800],
-  [81.3, 2050],
-  [83.4, 2300],
-  [84.7, 2500],
-  [85.6, 2700],
-  [90, 2900],
-  [100, 3200],
+  [40, 400],
+  [50, 700],
+  [60, 1000],
+  [70, 1200],
+  [75, 1400],
+  [80, 1600],
+  [84, 1750],
+  [86, 1850],
+  [88, 1950],
+  [90, 2100],
+  [93, 2300],
+  [96, 2500],
+  [100, 2700],
 ];
+
+/**
+ * Escalera ACPL (centipeones) → Elo. Menor pérdida = mayor Elo.
+ * 77 cp ≈ 1500 (pérdida típica de 1400–1599 en Lichess). Un ACPL muy bajo
+ * se queda alrededor de 2000–2500, no de 2800.
+ */
+const ACPL_LADDER: [number, number][] = [
+  [0, 2500],
+  [8, 2300],
+  [15, 2150],
+  [25, 2000],
+  [40, 1850],
+  [55, 1700],
+  [77, 1500],
+  [110, 1300],
+  [150, 1100],
+  [200, 900],
+  [300, 700],
+  [500, 400],
+];
+
+function interpolate(ladder: [number, number][], x: number): number {
+  if (x <= ladder[0][0]) return ladder[0][1];
+  for (let i = 1; i < ladder.length; i++) {
+    const [x0, y0] = ladder[i - 1];
+    const [x1, y1] = ladder[i];
+    if (x <= x1) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+  }
+  return ladder[ladder.length - 1][1];
+}
+
+const round10 = (n: number) => Math.round(n / 10) * 10;
 
 /** Elo según la precisión (redondeado a 10). null si no hay precisión. */
 export function eloFromAccuracy(accuracy: number | null | undefined): number | null {
   if (accuracy === null || accuracy === undefined || Number.isNaN(accuracy)) return null;
-  const a = Math.max(0, Math.min(100, accuracy));
-  let elo = ELO_LADDER[ELO_LADDER.length - 1][1];
-  for (let i = 1; i < ELO_LADDER.length; i++) {
-    const [a0, e0] = ELO_LADDER[i - 1];
-    const [a1, e1] = ELO_LADDER[i];
-    if (a <= a1) {
-      elo = e0 + ((e1 - e0) * (a - a0)) / (a1 - a0);
-      break;
-    }
-  }
-  return Math.round(elo / 10) * 10;
+  return round10(interpolate(ACC_LADDER, Math.max(0, Math.min(100, accuracy))));
 }
 
-/**
- * Elo según la pérdida media en centipeones (ACPL), con la curva calibrada sobre
- * 14.307 partidas de Lichess (F. Bianco, "Estimating chess players' Elo from one game"):
- *     Elo = 5189 − 849 · ln(ACPL en centipeones)      (limitado a 100–2850)
- *   (en el artículo la tabla está en peones; con esos valores —p. ej. 0,77 peones = 77 cp para
- *   1400–1599— la fórmula solo cuadra si se usan centipeones: 5189 − 849·ln(77) ≈ 1500).
- */
+/** Elo según la pérdida media en centipeones (redondeado a 10). */
 export function eloFromCpLoss(acplCp: number | null | undefined): number | null {
   if (acplCp === null || acplCp === undefined || Number.isNaN(acplCp)) return null;
-  const cp = Math.max(1, acplCp);
-  return Math.max(100, Math.min(2850, 5189 - 849 * Math.log(cp)));
+  return round10(interpolate(ACPL_LADDER, Math.max(0, acplCp)));
 }
 
 /**
@@ -113,18 +149,137 @@ export function averageCpLoss(
   return n >= 5 ? sum / n : null;
 }
 
-/**
- * DESEMPEÑO ESTIMADO (Elo) de un bando en una partida: promedio de dos estimaciones,
- *   1) la de la precisión (escalera de arriba) y
- *   2) la de la pérdida media en centipeones (fórmula de arriba),
- * redondeado a 10. Si falta la pérdida media (partida muy corta) se usa solo la precisión.
- */
-export function estimatedElo(accuracy: number | null | undefined, acplCp?: number | null): number | null {
+/** Jugadas que sí se juzgan (ni de libro ni forzadas) de un bando. */
+export function judgedMoveCount(moves: PlyMove[], analyses: (MoveAnalysis | undefined)[], color: Color): number {
+  return moves.reduce((n, m, i) => {
+    const a = analyses[i];
+    if (!a || m.color !== color) return n;
+    if (a.classification === 'book' || a.classification === 'forced') return n;
+    return n + 1;
+  }, 0);
+}
+
+/** Estimación bruta: promedio de precisión y ACPL, sin ancla. */
+export function rawPerformance(accuracy: number | null | undefined, acplCp?: number | null): number | null {
   const a = eloFromAccuracy(accuracy);
   if (a === null) return null;
   const c = eloFromCpLoss(acplCp);
   if (c === null) return a;
-  return Math.round((a + c) / 2 / 10) * 10;
+  return (a + c) / 2;
+}
+
+/**
+ * Elo usable del PGN. Se descarta si no es un número positivo, si es ≥ 3000
+ * (rating inicial falso de un BOT de Lichess) o si el jugador tiene título BOT/COMPUTER.
+ */
+export function usableElo(headers: Record<string, string> | undefined, color: Color): number | null {
+  if (!headers) return null;
+  const raw = headers[color === 'w' ? 'WhiteElo' : 'BlackElo'];
+  const elo = raw != null && raw !== '' && raw !== '?' ? parseInt(String(raw), 10) : NaN;
+  if (!Number.isFinite(elo) || elo <= 0 || elo >= 3000) return null;
+  const title = String(headers[color === 'w' ? 'WhiteTitle' : 'BlackTitle'] ?? '')
+    .trim()
+    .toUpperCase();
+  if (title === 'BOT' || title === 'COMPUTER') return null;
+  return elo;
+}
+
+function scoreFor(result: string | undefined, color: Color): number | null {
+  if (result === '1/2-1/2') return 0.5;
+  if (result === '1-0') return color === 'w' ? 1 : 0;
+  if (result === '0-1') return color === 'w' ? 0 : 1;
+  return null;
+}
+
+const ANCHOR_SPAN = 400;
+const ACC_POINT_ELO = 30;
+const LOW_SAMPLE = 10;
+
+function shrinkIfFew(elo: number, judged?: number | null): number {
+  if (judged == null || judged >= LOW_SAMPLE || elo <= 1500) return elo;
+  const w = judged / (judged + 12);
+  return 1500 + (elo - 1500) * w;
+}
+
+/**
+ * Desempeño estimado de un bando. Si se pasan los headers y la precisión del
+ * rival, aplica el ancla del PGN (ver el comentario del principio).
+ * Sin contexto, devuelve solo la estimación bruta (redondeada a 10).
+ */
+export function estimatedElo(
+  accuracy: number | null | undefined,
+  acplCp?: number | null,
+  opts?: {
+    color?: Color;
+    headers?: Record<string, string>;
+    myAccuracy?: number | null;
+    oppAccuracy?: number | null;
+    judgedMoves?: number | null;
+  },
+): number | null {
+  const r = estimateSide(accuracy, acplCp, opts);
+  return r ? r.elo : null;
+}
+
+export function estimateSide(
+  accuracy: number | null | undefined,
+  acplCp?: number | null,
+  opts?: {
+    color?: Color;
+    headers?: Record<string, string>;
+    myAccuracy?: number | null;
+    oppAccuracy?: number | null;
+    judgedMoves?: number | null;
+  },
+): PerformanceEstimate | null {
+  let raw = rawPerformance(accuracy, acplCp);
+  if (raw === null) return null;
+  raw = shrinkIfFew(raw, opts?.judgedMoves);
+  const color = opts?.color;
+  const headers = opts?.headers;
+  const myAnchor = color && headers ? usableElo(headers, color) : null;
+  const oppAnchor = color && headers ? usableElo(headers, color === 'w' ? 'b' : 'w') : null;
+  let elo = raw;
+  let anchored = false;
+  if (myAnchor != null && oppAnchor != null && color) {
+    anchored = true;
+    const myAcc = opts?.myAccuracy ?? accuracy;
+    const oppAcc = opts?.oppAccuracy;
+    const accAdj = myAcc != null && oppAcc != null ? ACC_POINT_ELO * (myAcc - oppAcc) : 0;
+    const sc = scoreFor(headers!.Result, color);
+    const resultAdj = sc != null ? 0.5 * (oppAnchor + 400 * (2 * sc - 1) - myAnchor) : 0;
+    elo = myAnchor + resultAdj + accAdj;
+    elo = Math.max(myAnchor - ANCHOR_SPAN, Math.min(myAnchor + ANCHOR_SPAN, elo));
+  } else if (myAnchor != null) {
+    anchored = true;
+    elo = 0.5 * raw + 0.5 * myAnchor;
+    elo = Math.max(myAnchor - ANCHOR_SPAN, Math.min(myAnchor + ANCHOR_SPAN, elo));
+  }
+  return {
+    elo: round10(elo),
+    lowConfidence: (opts?.judgedMoves ?? LOW_SAMPLE) < LOW_SAMPLE,
+    anchored,
+  };
+}
+
+/** Desempeño estimado de los dos bandos de una partida. */
+export function estimateGameRatings(
+  headers: Record<string, string>,
+  accuracy: Record<Color, number | null>,
+  acpl: Record<Color, number | null> = { w: null, b: null },
+  judged: Record<Color, number | null> = { w: null, b: null },
+): Record<Color, PerformanceEstimate | null> {
+  const res: Record<Color, PerformanceEstimate | null> = { w: null, b: null };
+  for (const c of ['w', 'b'] as Color[]) {
+    res[c] = estimateSide(accuracy[c], acpl[c], {
+      color: c,
+      headers,
+      myAccuracy: accuracy[c],
+      oppAccuracy: accuracy[c === 'w' ? 'b' : 'w'],
+      judgedMoves: judged[c],
+    });
+  }
+  return res;
 }
 
 /* =====================================================================

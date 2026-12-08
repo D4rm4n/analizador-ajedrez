@@ -314,6 +314,7 @@ textarea { width: 100%; min-height: 120px; padding: 10px; resize: vertical; font
 /* ---- Desempeño estimado y consejos de entrenamiento ---- */
 .acc-elo { margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(128, 128, 128, .35); font-size: 12px; }
 .acc-elo strong { font-size: 14px; }
+.acc-elo-note { font-size: 10px; opacity: .7; margin-top: 2px; }
 .coach { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .coach-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .coach h3 { margin: 0; font-size: 15px; }

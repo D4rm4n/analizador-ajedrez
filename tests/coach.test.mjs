@@ -41,31 +41,66 @@ const text = (t) => t.parts.map((p) => ('text' in p ? p.text : 'san' in p ? p.pr
 test('Elo: crece con la precisión y está acotado', () => {
   const vals = [0, 20, 40, 50, 60, 70, 75, 80, 85, 90, 95, 100].map((a) => C.estimatedElo(a));
   for (let i = 1; i < vals.length; i++) assert.ok(vals[i] >= vals[i - 1], `no monótono en ${i}: ${vals}`);
-  assert.ok(vals.every((v) => v >= 100 && v <= 3200));
+  assert.ok(vals.every((v) => v >= 100 && v <= 2700));
   assert.equal(C.estimatedElo(null), null);
 });
 
-test('Elo: la escalera de precisión sigue las medianas publicadas de Lichess (blitz)', () => {
-  // 1400–1600 → 77,4 %  ·  1800–2000 → 79,8 %  ·  2200–2400 → 83,4 %
-  assert.ok(Math.abs(C.eloFromAccuracy(77.4) - 1500) <= 30);
-  assert.ok(Math.abs(C.eloFromAccuracy(79.8) - 1900) <= 120);
-  assert.ok(Math.abs(C.eloFromAccuracy(83.4) - 2300) <= 60);
+test('Elo: un 88 % en una sola partida queda alrededor de 1800–2000, no de 2600', () => {
+  const e = C.eloFromAccuracy(88.4);
+  assert.ok(e >= 1800 && e <= 2050, '88,4 % → ' + e);
+  assert.ok(Math.abs(C.eloFromAccuracy(88) - 1950) <= 20);
+  // 75 % ≈ 1400 en la escalera conservadora
+  assert.ok(Math.abs(C.eloFromAccuracy(75) - 1400) <= 30);
 });
 
-test('Elo: fórmula de pérdida media en centipeones', () => {
-  // 5189 − 849·ln(77) ≈ 1501
+test('Elo: pérdida media en centipeones, curva conservadora', () => {
   assert.ok(Math.abs(C.eloFromCpLoss(77) - 1500) <= 15);
   assert.ok(C.eloFromCpLoss(20) > C.eloFromCpLoss(100));
-  assert.equal(C.eloFromCpLoss(0.0001), 2850);
+  assert.ok(C.eloFromCpLoss(0) <= 2500);
+  // un ACPL bajo de una partida tranquila no debe dispararse a 2800
+  assert.ok(C.eloFromCpLoss(20) <= 2200, 'ACPL 20 → ' + C.eloFromCpLoss(20));
 });
 
-test('Elo: la partida de prueba da un desempeño razonable para cada bando', async () => {
+test('Elo: se ignora el rating 3000 / título BOT y la partida de Lichess queda razonable', async () => {
   const { g, evals, an, acc } = await loadFixture();
-  const w = C.estimatedElo(acc.w, C.averageCpLoss(g.moves, an, evals, 'w'));
-  const b = C.estimatedElo(acc.b, C.averageCpLoss(g.moves, an, evals, 'b'));
-  assert.ok(w >= 600 && w <= 1400, 'blancas ' + w);
+  assert.equal(g.headers.BlackElo, '3000');
+  assert.equal(g.headers.BlackTitle, 'BOT');
+  assert.equal(C.usableElo(g.headers, 'b'), null);
+  assert.equal(C.usableElo(g.headers, 'w'), 1500);
+  const perf = C.estimateGameRatings(
+    g.headers,
+    acc,
+    { w: C.averageCpLoss(g.moves, an, evals, 'w'), b: C.averageCpLoss(g.moves, an, evals, 'b') },
+    { w: C.judgedMoveCount(g.moves, an, 'w'), b: C.judgedMoveCount(g.moves, an, 'b') },
+  );
+  const w = perf.w.elo;
+  const b = perf.b.elo;
+  assert.ok(w >= 600 && w <= 1600, 'blancas ' + w);
   assert.ok(b >= 1000 && b <= 1800, 'negras ' + b);
-  assert.ok(b > w, 'negras jugaron mejor');
+  assert.ok(b > w, 'negras jugaron mejor: ' + b + ' vs ' + w);
+  assert.equal(perf.b.anchored, false);
+  assert.equal(perf.w.anchored, true);
+});
+
+test('Elo: partida tipo Fritz (88 % / 88 %, Elos 1708 y 1477, tablas) queda cerca de los ratings', () => {
+  const perf = C.estimateGameRatings(
+    {
+      White: 'Partida evaluada',
+      WhiteElo: '1708',
+      Black: 'Restrepo, Alejandro',
+      BlackElo: '1477',
+      Result: '1/2-1/2',
+    },
+    { w: 88.4, b: 88.5 },
+  );
+  const w = perf.w.elo;
+  const b = perf.b.elo;
+  assert.ok(w >= 1450 && w <= 1900, 'Fritz ' + w);
+  assert.ok(b >= 1450 && b <= 1900, 'Alejandro ' + b);
+  assert.equal(perf.w.anchored, true);
+  assert.equal(perf.b.anchored, true);
+  // con precisones casi iguales y tablas, no deben irse a 2600
+  assert.ok(w < 2000 && b < 2000);
 });
 
 test('Consejos: final de peones para Alejandro (blancas) con 49.Kc6??', async () => {

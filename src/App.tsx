@@ -13,7 +13,7 @@ import MaterialGraph from './components/MaterialGraph';
 import GambitStats from './components/GambitStats';
 import { saveAnalyzed } from './gambits';
 import CoachPanel from './components/CoachPanel';
-import { averageCpLoss, estimatedElo, trainingTips, weaknessTags } from './coach';
+import { averageCpLoss, estimateGameRatings, judgedMoveCount, trainingTips, weaknessTags } from './coach';
 import { CLASS_INFO, CLASS_ORDER, ClassIcon, fmtSan, type Notation } from './classes';
 import { SAMPLES } from './samples';
 import { DEFAULT_ENGINE, DEFAULT_SOUND, depthCapMs, usePersistent, type EngineSettings } from './settings';
@@ -89,10 +89,19 @@ export default function App() {
 
   const analysisComplete = !!game && status === 'done' && evals.length >= game.moves.length + 1 && evals.every(Boolean);
   const perfElo = useMemo(() => {
-    const r: Record<Color, number | null> = { w: null, b: null };
-    if (!game || !analysisComplete) return r;
-    for (const c of ['w', 'b'] as Color[]) r[c] = estimatedElo(accuracy[c], averageCpLoss(game.moves, analyses, evals, c));
-    return r;
+    if (!game || !analysisComplete) return { w: null, b: null };
+    return estimateGameRatings(
+      game.headers,
+      accuracy,
+      {
+        w: averageCpLoss(game.moves, analyses, evals, 'w'),
+        b: averageCpLoss(game.moves, analyses, evals, 'b'),
+      },
+      {
+        w: judgedMoveCount(game.moves, analyses, 'w'),
+        b: judgedMoveCount(game.moves, analyses, 'b'),
+      },
+    );
   }, [game, analyses, evals, accuracy, analysisComplete]);
   const tips = useMemo(() => {
     const r: Record<Color, ReturnType<typeof trainingTips>> = { w: [], b: [] };
@@ -681,9 +690,12 @@ export default function App() {
                         <div className="acc-name">{players[c].name}</div>
                         <div className="acc-val">{accuracy[c] !== null ? accuracy[c]!.toFixed(1) : '—'}</div>
                         <div className="acc-lbl">Precisión</div>
-                        {perfElo[c] !== null && (
-                          <div className="acc-elo" data-testid={'elo-' + c} title="Estimación aproximada según la precisión y la pérdida media de tus jugadas en esta partida. Puede variar bastante de una partida a otra.">
-                            Desempeño estimado <strong>~{perfElo[c]}</strong>
+                        {perfElo[c] && (
+                          <div className="acc-elo" data-testid={'elo-' + c} title={perfElo[c]!.anchored
+                            ? 'Estimación aproximada a partir de tu rating del PGN, la diferencia de precisión con el rival y el resultado. Puede variar de una partida a otra.'
+                            : 'Estimación aproximada según la precisión y la pérdida media de tus jugadas en esta partida. En una partida tranquila la precisión sale alta aunque el nivel no lo sea. Puede variar bastante de una partida a otra.'}>
+                            Desempeño estimado <strong>~{perfElo[c]!.elo}</strong>
+                            {perfElo[c]!.lowConfidence && <div className="acc-elo-note">poca muestra</div>}
                           </div>
                         )}
                       </div>

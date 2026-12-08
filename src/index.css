@@ -344,3 +344,5 @@ textarea { width: 100%; min-height: 120px; padding: 10px; resize: vertical; font
 .fide-rp strong { font-size: 18px; font-weight: 800; }
 .fide-series { font-size: 13px; margin: 6px 0; }
 .fide-series strong { font-size: 16px; }
+
+.acc-elo-note { font-size: 10px; opacity: .7; margin-top: 2px; }

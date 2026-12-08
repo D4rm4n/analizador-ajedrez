@@ -49,23 +49,36 @@ test('FIDE: tabla de dp (1 → +800, ½ → 0, 0 → −800 y valores intermedio
   assert.equal(C.fideDp(0.745), 193);
 });
 
-test('FIDE: partida contra Fritz (Alejandro 1477 negras, Fritz 1708 blancas, tablas)', () => {
-  const w = C.fidePerformance(1477, C.scoreFromResult('1/2-1/2', 'w'));
-  const b = C.fidePerformance(1708, C.scoreFromResult('1/2-1/2', 'b'));
-  assert.equal(w, 1477); // Fritz: Elo del rival + 0
-  assert.equal(b, 1708); // Alejandro: Elo del rival + 0
+test('Nivel: tablas 88,4 % vs 88,5 % con Elos 1708 y 1477 quedan alrededor de 1590', () => {
+  const r = C.gameLevels({ eloW: 1708, eloB: 1477, accW: 88.4, accB: 88.5 });
+  assert.ok(r.w && r.b);
+  assert.ok(r.w.level >= 1550 && r.w.level <= 1650, 'Fritz ' + r.w.level);
+  assert.ok(r.b.level >= 1550 && r.b.level <= 1650, 'Alejandro ' + r.b.level);
+  assert.ok(Math.abs(r.w.level - r.b.level) <= 10, 'diferencia ' + Math.abs(r.w.level - r.b.level));
+  assert.ok(r.b.level > r.w.level, 'Alejandro un poco por encima: ' + r.b.level + ' vs ' + r.w.level);
+  // cerca del promedio de los Elos (1592,5)
+  assert.ok(Math.abs((r.w.level + r.b.level) / 2 - 1592.5) <= 5);
 });
 
-test('FIDE: se ignora el rating 3000 / título BOT; una victoria vale +800', async () => {
-  const { g } = await loadFixture();
-  assert.equal(g.headers.BlackElo, '3000');
-  assert.equal(g.headers.BlackTitle, 'BOT');
+test('Nivel: se ignora el BOT 3000; en la partida de Lichess las negras quedan claramente por encima', async () => {
+  const { g, evals, an, acc } = await loadFixture();
   assert.equal(C.usableElo(g.headers, 'b'), null);
   assert.equal(C.usableElo(g.headers, 'w'), 1500);
-  assert.equal(g.headers.Result, '0-1');
-  // las negras ganaron: Rp = Elo de blancas + 800; las blancas no se pueden calcular sin Elo del rival
-  assert.equal(C.fidePerformance(C.usableElo(g.headers, 'w'), C.scoreFromResult(g.headers.Result, 'b')), 2300);
-  assert.equal(C.fidePerformance(C.usableElo(g.headers, 'b') ?? NaN, C.scoreFromResult(g.headers.Result, 'w') ?? 0), null);
+  const r = C.gameLevels({
+    eloW: C.usableElo(g.headers, 'w'),
+    eloB: C.usableElo(g.headers, 'b'),
+    accW: acc.w,
+    accB: acc.b,
+  });
+  assert.ok(r.w && r.b, JSON.stringify(acc));
+  assert.ok(r.b.level - r.w.level >= 200, 'margen a favor de negras: ' + r.w.level + ' vs ' + r.b.level);
+  assert.equal(r.w.base, 1500);
+});
+
+test('Nivel: tabla conservadora de precisión (88 % ≈ 1850, 55 % ≈ 1000)', () => {
+  assert.ok(Math.abs(C.eloFromAccuracy(88) - 1850) <= 30);
+  assert.ok(C.eloFromAccuracy(88) >= 1800 && C.eloFromAccuracy(88) <= 1900);
+  assert.ok(C.eloFromAccuracy(55) >= 900 && C.eloFromAccuracy(55) <= 1100);
 });
 
 test('FIDE: conjunto de partidas = promedio de rivales + dp(porcentaje)', () => {

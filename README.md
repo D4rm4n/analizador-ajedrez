@@ -84,22 +84,26 @@ versión de Stockfish de un solo hilo.
 7. **Precisión**: cada jugada recibe `103.17 · e^(−0.0435 · pérdida) − 3.17`; la precisión de la partida combina la media
    ponderada por volatilidad y la media armónica (método de Lichess, muy similar al de chess.com).
 
-## Desempeño FIDE y consejos de entrenamiento
+## Nivel en esta partida, desempeño FIDE y consejos de entrenamiento
 
-En la pestaña **Resumen**, debajo de la precisión aparece un cuadrito de **Desempeño FIDE**. El Elo de blancas y de
+En la pestaña **Resumen**, debajo de la precisión aparece un cuadrito de **Nivel en esta partida**. El Elo de blancas y de
 negras se rellena solo con `WhiteElo` / `BlackElo` del PGN (se deja vacío si el jugador es BOT o tiene 3000 o más) y
-se puede editar. El desempeño se recalcula al cambiarlos.
+se puede editar. El nivel se recalcula al cambiarlos.
 
-La fórmula es la oficial de la FIDE: `Rp = Ra + dp`, donde `Ra` es el Elo del rival y `dp` sale de la tabla 8.1.1 del
-Reglamento de Ratings (la misma que la 1.4.9 / antigua 1.48 del Reglamento de Títulos), según el porcentaje de puntos.
-Con una sola partida: victoria → +800, tablas → 0, derrota → −800. La tabla completa está en `src/fide.ts` para poder
-calcular también un conjunto de partidas.
+La idea es el **promedio de los Elos, ajustado por la diferencia de precisión** (código en `src/fide.ts`):
 
-En **Mis gambitos**, si hay partidas con Elo del rival, se muestra el desempeño FIDE de ese conjunto (promedio de los
-Elos de los rivales + dp del porcentaje de puntos), y lo mismo en cada gambito.
+1. *Base* = promedio de los Elos usables. Si solo hay uno, se usa ese. Si no hay ninguno, una tabla conservadora de
+   precisión → Elo (en una sola partida, 88 % ≈ 1850 y 55 % ≈ 1000).
+2. *Nivel* = base + 18 · (precisión propia − precisión del rival).
+3. El resultado se limita a ±400 de la base. Con menos de 10 jugadas no triviales (ni de libro ni forzadas) el ajuste
+   se reduce y aparece la nota «poca muestra».
 
-La **precisión** de cada bando se sigue calculando como antes, con Stockfish. Ya no hay un «desempeño estimado» a partir
-de la precisión.
+Así, unas tablas con casi la misma precisión dan un nivel parecido para los dos, cerca del promedio de sus Elos.
+La **precisión** de cada bando se sigue calculando como antes, con Stockfish.
+
+En **Mis gambitos**, si hay varias partidas con Elo del rival, se muestra el **desempeño FIDE** de ese conjunto
+(promedio de los Elos de los rivales + dp del porcentaje de puntos, tabla oficial 8.1.1), y lo mismo en cada gambito.
+Ahí la fórmula FIDE sí tiene sentido, porque hay más de una partida.
 
 **Consejos de entrenamiento.** Debajo de Sacrificios hay una sección **💡 Consejos de entrenamiento** con un selector
 para ver los consejos de cada bando. Las jugadas se pueden pulsar para verlas en el tablero. Se basan solo en la
@@ -118,8 +122,8 @@ Cada consejo sugiere qué entrenar (práctica de finales y puzzles por tema de L
 
 En **Mis gambitos**, si abriste partidas desde ahí y las analizaste, aparece **🎯 Tus debilidades más repetidas**.
 
-Pruebas: `npm test` (desempeño FIDE —incluida la partida tipo Fritz— y detección de consejos con la partida
-Alejandro vs Grokie; el análisis de Stockfish a profundidad 20 está guardado en `tests/fixture-evals-alejandro-vs-grokie.json`).
+Pruebas: `npm test` (nivel en esta partida, desempeño FIDE de un conjunto, y consejos con la partida Alejandro vs Grokie;
+el análisis de Stockfish a profundidad 20 está guardado en `tests/fixture-evals-alejandro-vs-grokie.json`).
 
 ## Sonidos
 

@@ -111,3 +111,115 @@ export function fidePerformanceFromSeries(games: SeriesGame[]): SeriesPerformanc
   const dp = fideDp(points / n);
   return { rp: ra + dp, n, ra, points, dp };
 }
+
+/* =====================================================================
+ * Nivel en esta partida (una sola partida)
+ * =====================================================================
+ *
+ * El desempeño FIDE de una partida (Rp = Elo del rival + dp) en unas tablas
+ * le da a cada uno el Elo del otro, aunque hayan jugado con una precisión
+ * parecida. Aquí el «nivel» se calcula así:
+ *
+ *   1) base = promedio de los Elos usables (los del cuadrito, ya filtrados:
+ *      no BOT ni ≥ 3000). Si solo hay uno, se usa ese. Si no hay ninguno,
+ *      se usa el promedio de una tabla conservadora de precisión → Elo
+ *      (una sola partida: 55 % ≈ 1000, 88 % ≈ 1850).
+ *   2) nivel = base + K · (precisión propia − precisión del rival),
+ *      con K = 18 Elo por cada punto de precisión.
+ *   3) El resultado se limita a ±400 de la base, para que un desliz o un
+ *      tramo fácil no dispare el número.
+ *   4) Si hay menos de 10 jugadas no triviales (ni de libro ni forzadas)
+ *      en algún bando, el ajuste se reduce (se acerca a la base) y se
+ *      marca como de baja confianza («poca muestra»).
+ *
+ * No se usa el resultado (1-0 / tablas / 0-1): la idea es que unas tablas
+ * con la misma precisión den un nivel parecido para los dos, cerca del
+ * promedio de sus Elos.
+ */
+
+/** Elo por punto de diferencia de precisión. */
+const ACC_K = 18;
+/** Máximo alejamiento de la base. */
+const LEVEL_SPAN = 400;
+const LOW_SAMPLE = 10;
+
+/**
+ * Tabla conservadora precisión → Elo para UNA partida.
+ * Una precisión alta en una partida tranquila no implica un Elo de maestro:
+ * 88 % ≈ 1850, 55 % ≈ 1000.
+ */
+const ACC_LADDER: [number, number][] = [
+  [0, 200],
+  [40, 500],
+  [50, 800],
+  [55, 1000],
+  [60, 1150],
+  [70, 1400],
+  [75, 1550],
+  [80, 1650],
+  [84, 1750],
+  [88, 1850],
+  [90, 2000],
+  [95, 2300],
+  [100, 2500],
+];
+
+function interpolate(ladder: [number, number][], x: number): number {
+  if (x <= ladder[0][0]) return ladder[0][1];
+  for (let i = 1; i < ladder.length; i++) {
+    const [x0, y0] = ladder[i - 1];
+    const [x1, y1] = ladder[i];
+    if (x <= x1) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+  }
+  return ladder[ladder.length - 1][1];
+}
+
+/** Elo aproximado según la precisión de una sola partida (tabla conservadora). */
+export function eloFromAccuracy(accuracy: number): number {
+  return interpolate(ACC_LADDER, Math.max(0, Math.min(100, accuracy)));
+}
+
+export interface GameLevel {
+  level: number;
+  base: number;
+  lowConfidence: boolean;
+}
+
+/**
+ * Nivel de cada bando en esta partida: promedio de Elos ajustado por la
+ * diferencia de precisión. null en un bando si aún no hay precisión.
+ */
+export function gameLevels(opts: {
+  eloW: number | null;
+  eloB: number | null;
+  accW: number | null;
+  accB: number | null;
+  judgedW?: number | null;
+  judgedB?: number | null;
+}): Record<Color, GameLevel | null> {
+  const accs = [opts.accW, opts.accB].filter((a): a is number => a != null && !Number.isNaN(a));
+  const elos = [opts.eloW, opts.eloB].filter((e): e is number => e != null);
+  let base: number | null = null;
+  if (elos.length) base = elos.reduce((s, e) => s + e, 0) / elos.length;
+  else if (accs.length) base = accs.reduce((s, a) => s + eloFromAccuracy(a), 0) / accs.length;
+  if (base == null) return { w: null, b: null };
+
+  const judged = [opts.judgedW, opts.judgedB].filter((n): n is number => n != null);
+  const few = judged.some((n) => n < LOW_SAMPLE);
+  // con poca muestra el ajuste se acerca a la base
+  const sample = judged.length ? Math.min(...judged) : LOW_SAMPLE;
+  const shrink = few ? sample / (sample + 8) : 1;
+
+  const levelOf = (mine: number | null, opp: number | null): GameLevel | null => {
+    if (mine == null) return null;
+    const delta = opp != null ? mine - opp : 0;
+    const raw = base! + ACC_K * delta * shrink;
+    const capped = Math.max(base! - LEVEL_SPAN, Math.min(base! + LEVEL_SPAN, raw));
+    return { level: Math.round(capped), base: Math.round(base!), lowConfidence: few };
+  };
+
+  return {
+    w: levelOf(opts.accW, opts.accB),
+    b: levelOf(opts.accB, opts.accW),
+  };
+}

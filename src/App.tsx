@@ -14,7 +14,7 @@ import GambitStats from './components/GambitStats';
 import { saveAnalyzed } from './gambits';
 import CoachPanel from './components/CoachPanel';
 import { trainingTips, weaknessTags } from './coach';
-import { fidePerformance, parseEloInput, scoreFromResult, usableElo } from './fide';
+import { gameLevels, parseEloInput, usableElo } from './fide';
 import { CLASS_INFO, CLASS_ORDER, ClassIcon, fmtSan, type Notation } from './classes';
 import { SAMPLES } from './samples';
 import { DEFAULT_ENGINE, DEFAULT_SOUND, depthCapMs, usePersistent, type EngineSettings } from './settings';
@@ -103,17 +103,24 @@ export default function App() {
       b: usableElo(game.headers, 'b')?.toString() ?? '',
     });
   }, [game, gameKey]);
-  const fideRp = useMemo(() => {
-    const result = game?.headers.Result;
-    const wElo = parseEloInput(eloInput.w);
-    const bElo = parseEloInput(eloInput.b);
-    const wScore = scoreFromResult(result, 'w');
-    const bScore = scoreFromResult(result, 'b');
-    return {
-      w: wScore != null && bElo != null ? fidePerformance(bElo, wScore) : null,
-      b: bScore != null && wElo != null ? fidePerformance(wElo, bScore) : null,
-    };
-  }, [game, eloInput]);
+  const levels = useMemo(() => {
+    if (!game) return { w: null, b: null };
+    const judged = (c: Color) =>
+      game.moves.reduce((n, m, i) => {
+        const a = analyses[i];
+        if (!a || m.color !== c) return n;
+        if (a.classification === 'book' || a.classification === 'forced') return n;
+        return n + 1;
+      }, 0);
+    return gameLevels({
+      eloW: parseEloInput(eloInput.w),
+      eloB: parseEloInput(eloInput.b),
+      accW: accuracy.w,
+      accB: accuracy.b,
+      judgedW: judged('w'),
+      judgedB: judged('b'),
+    });
+  }, [game, eloInput, accuracy, analyses]);
   const tips = useMemo(() => {
     const r: Record<Color, ReturnType<typeof trainingTips>> = { w: [], b: [] };
     if (!game || !analysisComplete) return r;
@@ -704,14 +711,14 @@ export default function App() {
                       </div>
                     ))}
                   </div>
-                  <div className="fide" data-testid="fide" title="Según la fórmula FIDE: desempeño = Elo del rival + dp. Con una partida, dp es +800 si ganas, 0 si empatas y −800 si pierdes (tabla oficial de la FIDE).">
+                  <div className="fide" data-testid="game-level" title="Es el promedio de los Elos, ajustado por la diferencia de precisión (unos 18 puntos de Elo por cada punto de precisión). Unas tablas con la misma precisión dan un nivel parecido para los dos. Se limita a ±400 del promedio. Si el PGN no trae Elo, se usa una tabla conservadora.">
                     <div className="fide-head">
-                      <h3>Desempeño FIDE</h3>
+                      <h3>Nivel en esta partida</h3>
                       <span className="muted small">Elo del PGN, editable. Se ignora si es un BOT o 3000 o más.</span>
                     </div>
                     <div className="fide-grid">
                       {(['w', 'b'] as Color[]).map((c) => (
-                        <div key={c} className={'fide-col ' + c} data-testid={'fide-' + c}>
+                        <div key={c} className={'fide-col ' + c} data-testid={'level-col-' + c}>
                           <label className="fide-label">
                             Elo {c === 'w' ? 'blancas' : 'negras'}
                             <input
@@ -722,8 +729,15 @@ export default function App() {
                               data-testid={'fide-elo-' + c}
                             />
                           </label>
-                          <div className="fide-rp" data-testid={'fide-rp-' + c}>
-                            {fideRp[c] != null ? <>Desempeño FIDE <strong>{fideRp[c]}</strong></> : <span className="muted">Desempeño FIDE —</span>}
+                          <div className="fide-rp" data-testid={'level-' + c}>
+                            {levels[c] != null ? (
+                              <>
+                                Nivel en esta partida <strong>{levels[c]!.level}</strong>
+                                {levels[c]!.lowConfidence && <div className="acc-elo-note">poca muestra</div>}
+                              </>
+                            ) : (
+                              <span className="muted">Nivel en esta partida —</span>
+                            )}
                           </div>
                         </div>
                       ))}

@@ -15,7 +15,7 @@ const out = path.join(root, 'node_modules', '.tmp', 'coach-test-bundle.mjs');
 fs.mkdirSync(path.dirname(out), { recursive: true });
 await esbuild.build({
   stdin: {
-    contents: `export * from './src/coach.ts'; export * from './src/fide.ts'; export { parsePgn, classifyMove, sacrificeMap, gameAccuracy } from './src/analysis.ts';`,
+    contents: `export * from './src/coach.ts'; export * from './src/fide.ts'; export { parsePgn, classifyMove, sacrificeMap, gameAccuracy } from './src/analysis.ts'; export * from './src/history.ts';`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -93,6 +93,84 @@ test('FIDE: conjunto de partidas = promedio de rivales + dp(porcentaje)', () => 
   assert.equal(r.ra, 1500);
   assert.equal(r.dp, 0);
   assert.equal(r.rp, 1500);
+});
+
+test('Ritmo: cortes de Lichess (base + 40 × incremento)', () => {
+  const p = (tc) => C.classifyTimeControl(tc);
+  assert.equal(p('60+0').pace, 'bullet');
+  assert.equal(p('179+0').pace, 'bullet');
+  assert.equal(p('180+0').pace, 'blitz');
+  assert.equal(p('180+2').pace, 'blitz');
+  assert.equal(p('300+0').pace, 'blitz');
+  assert.equal(p('479+0').pace, 'blitz');
+  assert.equal(p('480+0').pace, 'rapid');
+  assert.equal(p('600+0').pace, 'rapid');
+  assert.equal(p('900+10').pace, 'rapid');
+  assert.equal(p('1499+0').pace, 'rapid');
+  assert.equal(p('1500+0').pace, 'classical');
+  assert.equal(p('1800+0').pace, 'classical');
+  assert.equal(p('-').pace, 'correspondence');
+  assert.equal(p('1/86400').pace, 'correspondence');
+  assert.equal(p('40/7200').pace, 'classical');
+  assert.equal(p('').pace, 'unclassified');
+  assert.equal(p('').fromHeader, false);
+  assert.equal(p('?').fromHeader, false);
+  assert.equal(p('180+0').fromHeader, true);
+  assert.equal(p('180+2').estimated, 260);
+});
+
+test('Historial: se reconoce a Alejandro por el nombre', () => {
+  assert.equal(C.detectUserColor({ White: 'LorDarman', Black: 'Fritz' }), 'w');
+  assert.equal(C.detectUserColor({ White: 'Fritz', Black: 'Chesster9212' }), 'b');
+  assert.equal(C.detectUserColor({ White: 'Partida evaluada', Black: 'Restrepo, Alejandro' }), 'b');
+  assert.equal(C.detectUserColor({ White: 'Alejandro Restrepo', Black: 'X' }), 'w');
+  assert.equal(C.detectUserColor({ White: 'Foo', Black: 'Bar' }), null);
+});
+
+test('Historial: deduplicación por id o hash de jugadas y promedio por ritmo', () => {
+  const a = {
+    id: 'lichess:abcd1234', moveHash: 'moves:aaa', at: 1, date: '2026-01-01T00:00:00Z',
+    white: 'LorDarman', black: 'X', eloW: 1500, eloB: 1600, result: '1-0',
+    accW: 80, accB: 70, levelW: 1550, levelB: 1450, userColor: 'w', pace: 'blitz',
+  };
+  let list = C.upsertRecord([], a);
+  list = C.upsertRecord(list, { ...a, levelW: 1650, at: 2 });
+  assert.equal(list.length, 1);
+  assert.equal(list[0].levelW, 1650);
+
+  list = C.upsertRecord(list, { ...a, id: 'moves:bbb', moveHash: 'moves:aaa', levelW: 1700 });
+  assert.equal(list.length, 1, 'el mismo hash no debe duplicar');
+  assert.equal(list[0].levelW, 1700);
+  assert.equal(list[0].id, 'lichess:abcd1234');
+
+  list = C.upsertRecord(list, {
+    ...a, id: 'lichess:zzzzzzzz', moveHash: 'moves:ccc', levelW: 1400,
+    date: '2026-01-02T00:00:00Z', result: '0-1', eloB: 1500,
+  });
+  assert.equal(list.length, 2);
+
+  const blitz = C.summarizeByPace(list).find((x) => x.pace === 'blitz');
+  assert.ok(blitz);
+  assert.equal(blitz.n, 2);
+  assert.equal(blitz.averageLevel, 1550);
+  assert.equal(blitz.confidence, 'baja');
+  assert.equal(blitz.fide.n, 2);
+  assert.equal(blitz.fide.ra, 1550);
+  assert.equal(blitz.fide.rp, 1550);
+  assert.equal(C.confidenceOf(9), 'baja');
+  assert.equal(C.confidenceOf(10), 'media');
+  assert.equal(C.confidenceOf(30), 'alta');
+});
+
+test('Historial: el hash de las jugadas es estable y el id de Lichess se extrae de la cabecera', async () => {
+  const { g } = await loadFixture();
+  const ids = C.historyIds(g);
+  assert.match(ids.moveHash, /^moves:/);
+  assert.equal(C.historyIds(g).moveHash, ids.moveHash);
+  const id = C.extractSiteId(g.headers.Site) || C.extractSiteId(g.headers.Link);
+  if (id) assert.match(id, /^(lichess|chesscom|site):/);
+  assert.equal(C.extractSiteId('https://lichess.org/abcdefgh/black'), 'lichess:abcdefgh');
+  assert.equal(C.extractSiteId('https://www.chess.com/game/live/123456789'), 'chesscom:123456789');
 });
 
 test('Consejos: final de peones para Alejandro (blancas) con 49.Kc6??', async () => {

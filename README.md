@@ -101,6 +101,18 @@ La idea es el **promedio de los Elos, ajustado por la diferencia de precisión**
 Así, unas tablas con casi la misma precisión dan un nivel parecido para los dos, cerca del promedio de sus Elos.
 La **precisión** de cada bando se sigue calculando como antes, con Stockfish.
 
+En la pestaña **Mi nivel** (junto a Mis gambitos) se guarda en el navegador cada partida analizada
+(tanto si la importaste como si pegaste el PGN): fecha, rivales, Elos, resultado, precisión, nivel,
+tu bando y el ritmo. No se duplica si es la misma partida (se usa el id de Lichess o Chess.com, o un
+hash de las jugadas). El ritmo sale de la cabecera `TimeControl` con los cortes de Lichess (tiempo
+estimado = base + 40 × incremento: menos de 180 s Bala, menos de 480 s Blitz, menos de 1500 s Rápidas,
+y de ahí para arriba Clásicas; sin reloj o por correspondencia, Correspondencia/sin reloj). Si el PGN
+no trae reloj, puedes elegir el ritmo (por defecto «Sin clasificar»). El bando se reconoce si juegas
+como LorDarman, Chesster9212 o «Restrepo, Alejandro»; si no, puedes marcar «yo jugué con blancas/negras».
+Hay una tarjeta por ritmo (número de partidas, nivel promedio, desempeño FIDE del conjunto y una confianza
+baja con menos de 10 partidas y alta con 30 o más), una minigráfica de las últimas partidas, y botones
+para borrar una o todas y para exportar o importar el historial en JSON.
+
 En **Mis gambitos**, si hay varias partidas con Elo del rival, se muestra el **desempeño FIDE** de ese conjunto
 (promedio de los Elos de los rivales + dp del porcentaje de puntos, tabla oficial 8.1.1), y lo mismo en cada gambito.
 Ahí la fórmula FIDE sí tiene sentido, porque hay más de una partida.
@@ -122,7 +134,7 @@ Cada consejo sugiere qué entrenar (práctica de finales y puzzles por tema de L
 
 En **Mis gambitos**, si abriste partidas desde ahí y las analizaste, aparece **🎯 Tus debilidades más repetidas**.
 
-Pruebas: `npm test` (nivel en esta partida, desempeño FIDE de un conjunto, y consejos con la partida Alejandro vs Grokie;
+Pruebas: `npm test` (nivel en esta partida, ritmos, historial, desempeño FIDE de un conjunto, y consejos con la partida Alejandro vs Grokie;
 el análisis de Stockfish a profundidad 20 está guardado en `tests/fixture-evals-alejandro-vs-grokie.json`).
 
 ## Sonidos

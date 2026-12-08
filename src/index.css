@@ -346,3 +346,20 @@ textarea { width: 100%; min-height: 120px; padding: 10px; resize: vertical; font
 .fide-series strong { font-size: 16px; }
 
 .acc-elo-note { font-size: 10px; opacity: .7; margin-top: 2px; }
+
+/* Mi nivel */
+.nivel-panel { display: flex; flex-direction: column; gap: 10px; }
+.nivel-card { display: flex; flex-direction: column; gap: 6px; }
+.nivel-stats { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; }
+.nivel-num { font-size: 22px; font-weight: 800; line-height: 1.1; }
+.nivel-conf { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; padding: 2px 7px; border-radius: 999px; background: #3c3a37; }
+.nivel-conf-baja { color: #d4a017; }
+.nivel-conf-media { color: #c5d0a0; }
+.nivel-conf-alta { color: var(--green); }
+.nivel-spark { display: block; flex: 0 0 auto; }
+.nivel-games { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.nivel-games li { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 4px 0; border-top: 1px solid var(--line); }
+.small-btn { padding: 4px 8px; font-size: 12px; }
+.level-meta { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 8px 0 4px; font-size: 13px; }
+.level-meta label { display: flex; gap: 8px; align-items: center; color: var(--muted); }
+.level-meta select { padding: 4px 8px; }

@@ -11,10 +11,12 @@ import { Engine, LiveEngine, evaluatePosition, type LiveUpdate } from './engine'
 import { START_FEN, classifyMove, gameAccuracy, lineToWhiteScore, materialBalance, parsePgn, sacrificeMap, winFor } from './analysis';
 import MaterialGraph from './components/MaterialGraph';
 import GambitStats from './components/GambitStats';
+import LevelHistory from './components/LevelHistory';
 import { saveAnalyzed } from './gambits';
 import CoachPanel from './components/CoachPanel';
 import { trainingTips, weaknessTags } from './coach';
 import { gameLevels, parseEloInput, usableElo } from './fide';
+import { PACE_LABELS, PACE_ORDER, classifyTimeControl, dateFromHeaders, detectUserColor, historyIds, upsertHistory, type Pace } from './history';
 import { CLASS_INFO, CLASS_ORDER, ClassIcon, fmtSan, type Notation } from './classes';
 import { SAMPLES } from './samples';
 import { DEFAULT_ENGINE, DEFAULT_SOUND, depthCapMs, usePersistent, type EngineSettings } from './settings';
@@ -46,7 +48,10 @@ export default function App() {
   const startedAt = useRef(0);
   const loadedPgn = useRef('');
   const loadedMeta = useRef<{ id: string; userColor: Color } | null>(null);
-  const [inputTab, setInputTab] = useState<'review' | 'gambits'>('review');
+  const [inputTab, setInputTab] = useState<'review' | 'gambits' | 'level'>('review');
+  const [paceChoice, setPaceChoice] = useState<Pace>('unclassified');
+  const [colorChoice, setColorChoice] = useState<Color | null>(null);
+  const [choiceKey, setChoiceKey] = useState('');
   const [elapsed, setElapsed] = useState(0);
   const [userColor, setUserColor] = useState<Color | undefined>(undefined);
 
@@ -121,6 +126,38 @@ export default function App() {
       judgedB: judged('b'),
     });
   }, [game, eloInput, accuracy, analyses]);
+  const headerPace = useMemo(() => classifyTimeControl(game?.headers.TimeControl), [game]);
+  const nameColor = useMemo(() => (game ? detectUserColor(game.headers) : null), [game]);
+  if (choiceKey !== gameKey) {
+    setChoiceKey(gameKey);
+    const tc = classifyTimeControl(game?.headers.TimeControl);
+    setPaceChoice(tc.fromHeader ? tc.pace : 'unclassified');
+    setColorChoice(game ? (detectUserColor(game.headers) ?? loadedMeta.current?.userColor ?? null) : null);
+  }
+  const pace = headerPace.fromHeader ? headerPace.pace : paceChoice;
+  const mySide = colorChoice;
+  useEffect(() => {
+    if (!game || !analysisComplete) return;
+    if (levels.w == null && levels.b == null) return;
+    const ids = historyIds(game, loadedMeta.current?.id);
+    upsertHistory({
+      id: ids.id,
+      moveHash: ids.moveHash,
+      at: Date.now(),
+      date: dateFromHeaders(game.headers),
+      white: game.headers.White || 'Blancas',
+      black: game.headers.Black || 'Negras',
+      eloW: parseEloInput(eloInput.w),
+      eloB: parseEloInput(eloInput.b),
+      result: game.headers.Result || '*',
+      accW: accuracy.w,
+      accB: accuracy.b,
+      levelW: levels.w?.level ?? null,
+      levelB: levels.b?.level ?? null,
+      userColor: mySide,
+      pace,
+    });
+  }, [game, gameKey, analysisComplete, eloInput, accuracy, levels, mySide, pace]);
   const tips = useMemo(() => {
     const r: Record<Color, ReturnType<typeof trainingTips>> = { w: [], b: [] };
     if (!game || !analysisComplete) return r;
@@ -603,8 +640,12 @@ export default function App() {
                 <button className={inputTab === 'gambits' ? 'on' : ''} onClick={() => setInputTab('gambits')} data-testid="input-gambits">
                   Mis gambitos
                 </button>
+                <button className={inputTab === 'level' ? 'on' : ''} onClick={() => setInputTab('level')} data-testid="input-level">
+                  Mi nivel
+                </button>
               </div>
               {inputTab === 'gambits' && <GambitStats onPick={pickImported} />}
+              {inputTab === 'level' && <LevelHistory />}
               {inputTab === 'review' && (<>
               <h2>Revisión de partida</h2>
               <p className="muted">Pega una partida en formato PGN, sube un archivo .pgn o importa tus partidas recientes. Stockfish analizará cada jugada directamente en tu navegador.</p>
@@ -741,6 +782,41 @@ export default function App() {
                           </div>
                         </div>
                       ))}
+                    </div>
+                    <div className="level-meta" data-testid="level-meta">
+                      {headerPace.fromHeader ? (
+                        <span className="muted">
+                          Ritmo <strong title={game.headers.TimeControl || ''}>{PACE_LABELS[pace]}</strong>
+                        </span>
+                      ) : (
+                        <label>
+                          Ritmo
+                          <select value={paceChoice} onChange={(e) => { setPaceChoice(e.target.value as Pace); }} data-testid="pace-select">
+                            {PACE_ORDER.map((p) => (
+                              <option key={p} value={p}>{PACE_LABELS[p]}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {nameColor ? (
+                        <span className="muted">Jugaste con {nameColor === 'w' ? 'blancas' : 'negras'}</span>
+                      ) : (
+                        <label>
+                          Yo jugué con
+                          <select
+                            value={colorChoice ?? ''}
+                            onChange={(e) => setColorChoice(e.target.value === 'w' || e.target.value === 'b' ? (e.target.value as Color) : null)}
+                            data-testid="side-select"
+                          >
+                            <option value="">— elige —</option>
+                            <option value="w">blancas</option>
+                            <option value="b">negras</option>
+                          </select>
+                        </label>
+                      )}
+                      {analysisComplete && (levels.w != null || levels.b != null) && (
+                        <span className="muted small">Guardada en Mi nivel</span>
+                      )}
                     </div>
                   </div>
                   <table className="counts">

@@ -15,7 +15,7 @@ const out = path.join(root, 'node_modules', '.tmp', 'coach-test-bundle.mjs');
 fs.mkdirSync(path.dirname(out), { recursive: true });
 await esbuild.build({
   stdin: {
-    contents: `export * from './src/coach.ts'; export { parsePgn, classifyMove, sacrificeMap, gameAccuracy } from './src/analysis.ts';`,
+    contents: `export * from './src/coach.ts'; export * from './src/fide.ts'; export { parsePgn, classifyMove, sacrificeMap, gameAccuracy } from './src/analysis.ts';`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -38,69 +38,48 @@ async function loadFixture() {
 }
 const text = (t) => t.parts.map((p) => ('text' in p ? p.text : 'san' in p ? p.prefix + p.san : p.label)).join('');
 
-test('Elo: crece con la precisión y está acotado', () => {
-  const vals = [0, 20, 40, 50, 60, 70, 75, 80, 85, 90, 95, 100].map((a) => C.estimatedElo(a));
-  for (let i = 1; i < vals.length; i++) assert.ok(vals[i] >= vals[i - 1], `no monótono en ${i}: ${vals}`);
-  assert.ok(vals.every((v) => v >= 100 && v <= 2700));
-  assert.equal(C.estimatedElo(null), null);
+test('FIDE: tabla de dp (1 → +800, ½ → 0, 0 → −800 y valores intermedios)', () => {
+  assert.equal(C.fideDp(1), 800);
+  assert.equal(C.fideDp(0.5), 0);
+  assert.equal(C.fideDp(0), -800);
+  assert.equal(C.fideDp(0.75), 193);
+  assert.equal(C.fideDp(0.25), -193);
+  assert.equal(C.fideDp(0.84), 284);
+  // el 0,5 % se redondea hacia arriba: 74,5 % → 75 %
+  assert.equal(C.fideDp(0.745), 193);
 });
 
-test('Elo: un 88 % en una sola partida queda alrededor de 1800–2000, no de 2600', () => {
-  const e = C.eloFromAccuracy(88.4);
-  assert.ok(e >= 1800 && e <= 2050, '88,4 % → ' + e);
-  assert.ok(Math.abs(C.eloFromAccuracy(88) - 1950) <= 20);
-  // 75 % ≈ 1400 en la escalera conservadora
-  assert.ok(Math.abs(C.eloFromAccuracy(75) - 1400) <= 30);
+test('FIDE: partida contra Fritz (Alejandro 1477 negras, Fritz 1708 blancas, tablas)', () => {
+  const w = C.fidePerformance(1477, C.scoreFromResult('1/2-1/2', 'w'));
+  const b = C.fidePerformance(1708, C.scoreFromResult('1/2-1/2', 'b'));
+  assert.equal(w, 1477); // Fritz: Elo del rival + 0
+  assert.equal(b, 1708); // Alejandro: Elo del rival + 0
 });
 
-test('Elo: pérdida media en centipeones, curva conservadora', () => {
-  assert.ok(Math.abs(C.eloFromCpLoss(77) - 1500) <= 15);
-  assert.ok(C.eloFromCpLoss(20) > C.eloFromCpLoss(100));
-  assert.ok(C.eloFromCpLoss(0) <= 2500);
-  // un ACPL bajo de una partida tranquila no debe dispararse a 2800
-  assert.ok(C.eloFromCpLoss(20) <= 2200, 'ACPL 20 → ' + C.eloFromCpLoss(20));
-});
-
-test('Elo: se ignora el rating 3000 / título BOT y la partida de Lichess queda razonable', async () => {
-  const { g, evals, an, acc } = await loadFixture();
+test('FIDE: se ignora el rating 3000 / título BOT; una victoria vale +800', async () => {
+  const { g } = await loadFixture();
   assert.equal(g.headers.BlackElo, '3000');
   assert.equal(g.headers.BlackTitle, 'BOT');
   assert.equal(C.usableElo(g.headers, 'b'), null);
   assert.equal(C.usableElo(g.headers, 'w'), 1500);
-  const perf = C.estimateGameRatings(
-    g.headers,
-    acc,
-    { w: C.averageCpLoss(g.moves, an, evals, 'w'), b: C.averageCpLoss(g.moves, an, evals, 'b') },
-    { w: C.judgedMoveCount(g.moves, an, 'w'), b: C.judgedMoveCount(g.moves, an, 'b') },
-  );
-  const w = perf.w.elo;
-  const b = perf.b.elo;
-  assert.ok(w >= 600 && w <= 1600, 'blancas ' + w);
-  assert.ok(b >= 1000 && b <= 1800, 'negras ' + b);
-  assert.ok(b > w, 'negras jugaron mejor: ' + b + ' vs ' + w);
-  assert.equal(perf.b.anchored, false);
-  assert.equal(perf.w.anchored, true);
+  assert.equal(g.headers.Result, '0-1');
+  // las negras ganaron: Rp = Elo de blancas + 800; las blancas no se pueden calcular sin Elo del rival
+  assert.equal(C.fidePerformance(C.usableElo(g.headers, 'w'), C.scoreFromResult(g.headers.Result, 'b')), 2300);
+  assert.equal(C.fidePerformance(C.usableElo(g.headers, 'b') ?? NaN, C.scoreFromResult(g.headers.Result, 'w') ?? 0), null);
 });
 
-test('Elo: partida tipo Fritz (88 % / 88 %, Elos 1708 y 1477, tablas) queda cerca de los ratings', () => {
-  const perf = C.estimateGameRatings(
-    {
-      White: 'Partida evaluada',
-      WhiteElo: '1708',
-      Black: 'Restrepo, Alejandro',
-      BlackElo: '1477',
-      Result: '1/2-1/2',
-    },
-    { w: 88.4, b: 88.5 },
-  );
-  const w = perf.w.elo;
-  const b = perf.b.elo;
-  assert.ok(w >= 1450 && w <= 1900, 'Fritz ' + w);
-  assert.ok(b >= 1450 && b <= 1900, 'Alejandro ' + b);
-  assert.equal(perf.w.anchored, true);
-  assert.equal(perf.b.anchored, true);
-  // con precisones casi iguales y tablas, no deben irse a 2600
-  assert.ok(w < 2000 && b < 2000);
+test('FIDE: conjunto de partidas = promedio de rivales + dp(porcentaje)', () => {
+  const r = C.fidePerformanceFromSeries([
+    { opponentElo: 1500, result: 'win' },
+    { opponentElo: 1600, result: 'draw' },
+    { opponentElo: 3000, result: 'win' }, // se ignora
+    { opponentElo: 1400, result: 'loss' },
+  ]);
+  // 3 partidas usables, 1,5 puntos (50 %), promedio 1500, dp 0
+  assert.equal(r.n, 3);
+  assert.equal(r.ra, 1500);
+  assert.equal(r.dp, 0);
+  assert.equal(r.rp, 1500);
 });
 
 test('Consejos: final de peones para Alejandro (blancas) con 49.Kc6??', async () => {

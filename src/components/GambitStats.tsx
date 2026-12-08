@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { fetchChessCom, fetchLichess, type ImportedGame } from './Importer';
 import { GAMBITS, detectGambit, loadAnalyzed, shortOpening, type AnalyzedInfo } from '../gambits';
 import { TIP_INFO, type TipTag } from '../coach';
+import { fidePerformanceFromSeries } from '../fide';
 
 interface Rec { n: number; w: number; d: number; l: number }
 const empty = (): Rec => ({ n: 0, w: 0, d: 0, l: 0 });
@@ -81,7 +82,11 @@ export default function GambitStats({ onPick }: { onPick: (g: ImportedGame) => v
     const tally = new Map<TipTag, number>();
     for (const a of withTips) for (const t of new Set(a.weaknesses)) tally.set(t, (tally.get(t) ?? 0) + 1);
     const weaknesses = [...tally.entries()].sort((x, y) => y[1] - x[1]);
-    return { map, weaknesses, withTips: withTips.length };
+    const allRated = [...map.values()].flatMap((s) => s.games);
+    const fide = fidePerformanceFromSeries(allRated);
+    const fideByKey = new Map<string, ReturnType<typeof fidePerformanceFromSeries>>();
+    for (const [k, s] of map) fideByKey.set(k, fidePerformanceFromSeries(s.games));
+    return { map, weaknesses, withTips: withTips.length, fide, fideByKey };
   }, [games]);
 
   const groups = stats?.map ?? null;
@@ -110,6 +115,12 @@ export default function GambitStats({ onPick }: { onPick: (g: ImportedGame) => v
           <div className="small muted" data-testid="g-counts">
             {counts.chesscom} partidas de chess.com · {counts.lichess} de Lichess
           </div>
+          {stats.fide && (
+            <div className="fide-series" data-testid="g-fide" title="Según la fórmula FIDE: desempeño = promedio de Elos de los rivales + dp, según el porcentaje de puntos (tabla oficial de la FIDE).">
+              Desempeño FIDE en estas partidas: <strong>{stats.fide.rp}</strong>
+              <span className="muted"> · {stats.fide.n} {stats.fide.n === 1 ? 'partida' : 'partidas'} con Elo del rival · promedio de rivales {stats.fide.ra} · {(stats.fide.points / stats.fide.n * 100).toFixed(0)} % de los puntos</span>
+            </div>
+          )}
           {stats.withTips > 0 && (
             <div className="g-weak" data-testid="g-weaknesses">
               <div className="g-weak-title">🎯 Tus debilidades más repetidas</div>
@@ -167,6 +178,12 @@ export default function GambitStats({ onPick }: { onPick: (g: ImportedGame) => v
                   {def.key === 'other' && (
                     <div className="small muted g-variants">
                       {[...variants.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([v, n]) => `${v || '¿?'} (${n})`).join(' · ')}
+                    </div>
+                  )}
+                  {stats.fideByKey.get(def.key) && (
+                    <div className="small muted" data-testid="g-fide-card">
+                      Desempeño FIDE: <strong>{stats.fideByKey.get(def.key)!.rp}</strong>
+                      {' '}({stats.fideByKey.get(def.key)!.n} {stats.fideByKey.get(def.key)!.n === 1 ? 'partida' : 'partidas'} con Elo del rival)
                     </div>
                   )}
                   {def.key !== 'none' && (

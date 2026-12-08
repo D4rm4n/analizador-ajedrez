@@ -13,7 +13,8 @@ import MaterialGraph from './components/MaterialGraph';
 import GambitStats from './components/GambitStats';
 import { saveAnalyzed } from './gambits';
 import CoachPanel from './components/CoachPanel';
-import { averageCpLoss, estimateGameRatings, judgedMoveCount, trainingTips, weaknessTags } from './coach';
+import { trainingTips, weaknessTags } from './coach';
+import { fidePerformance, parseEloInput, scoreFromResult, usableElo } from './fide';
 import { CLASS_INFO, CLASS_ORDER, ClassIcon, fmtSan, type Notation } from './classes';
 import { SAMPLES } from './samples';
 import { DEFAULT_ENGINE, DEFAULT_SOUND, depthCapMs, usePersistent, type EngineSettings } from './settings';
@@ -88,21 +89,31 @@ export default function App() {
   );
 
   const analysisComplete = !!game && status === 'done' && evals.length >= game.moves.length + 1 && evals.every(Boolean);
-  const perfElo = useMemo(() => {
-    if (!game || !analysisComplete) return { w: null, b: null };
-    return estimateGameRatings(
-      game.headers,
-      accuracy,
-      {
-        w: averageCpLoss(game.moves, analyses, evals, 'w'),
-        b: averageCpLoss(game.moves, analyses, evals, 'b'),
-      },
-      {
-        w: judgedMoveCount(game.moves, analyses, 'w'),
-        b: judgedMoveCount(game.moves, analyses, 'b'),
-      },
-    );
-  }, [game, analyses, evals, accuracy, analysisComplete]);
+  const [eloInput, setEloInput] = useState<{ w: string; b: string }>({ w: '', b: '' });
+  const gameKey = game
+    ? `${game.headers.White}|${game.headers.Black}|${game.headers.Date}|${game.headers.Result}|${game.moves.length}`
+    : '';
+  useEffect(() => {
+    if (!game) {
+      setEloInput({ w: '', b: '' });
+      return;
+    }
+    setEloInput({
+      w: usableElo(game.headers, 'w')?.toString() ?? '',
+      b: usableElo(game.headers, 'b')?.toString() ?? '',
+    });
+  }, [game, gameKey]);
+  const fideRp = useMemo(() => {
+    const result = game?.headers.Result;
+    const wElo = parseEloInput(eloInput.w);
+    const bElo = parseEloInput(eloInput.b);
+    const wScore = scoreFromResult(result, 'w');
+    const bScore = scoreFromResult(result, 'b');
+    return {
+      w: wScore != null && bElo != null ? fidePerformance(bElo, wScore) : null,
+      b: bScore != null && wElo != null ? fidePerformance(wElo, bScore) : null,
+    };
+  }, [game, eloInput]);
   const tips = useMemo(() => {
     const r: Record<Color, ReturnType<typeof trainingTips>> = { w: [], b: [] };
     if (!game || !analysisComplete) return r;
@@ -690,16 +701,33 @@ export default function App() {
                         <div className="acc-name">{players[c].name}</div>
                         <div className="acc-val">{accuracy[c] !== null ? accuracy[c]!.toFixed(1) : '—'}</div>
                         <div className="acc-lbl">Precisión</div>
-                        {perfElo[c] && (
-                          <div className="acc-elo" data-testid={'elo-' + c} title={perfElo[c]!.anchored
-                            ? 'Estimación aproximada a partir de tu rating del PGN, la diferencia de precisión con el rival y el resultado. Puede variar de una partida a otra.'
-                            : 'Estimación aproximada según la precisión y la pérdida media de tus jugadas en esta partida. En una partida tranquila la precisión sale alta aunque el nivel no lo sea. Puede variar bastante de una partida a otra.'}>
-                            Desempeño estimado <strong>~{perfElo[c]!.elo}</strong>
-                            {perfElo[c]!.lowConfidence && <div className="acc-elo-note">poca muestra</div>}
-                          </div>
-                        )}
                       </div>
                     ))}
+                  </div>
+                  <div className="fide" data-testid="fide" title="Según la fórmula FIDE: desempeño = Elo del rival + dp. Con una partida, dp es +800 si ganas, 0 si empatas y −800 si pierdes (tabla oficial de la FIDE).">
+                    <div className="fide-head">
+                      <h3>Desempeño FIDE</h3>
+                      <span className="muted small">Elo del PGN, editable. Se ignora si es un BOT o 3000 o más.</span>
+                    </div>
+                    <div className="fide-grid">
+                      {(['w', 'b'] as Color[]).map((c) => (
+                        <div key={c} className={'fide-col ' + c} data-testid={'fide-' + c}>
+                          <label className="fide-label">
+                            Elo {c === 'w' ? 'blancas' : 'negras'}
+                            <input
+                              inputMode="numeric"
+                              value={eloInput[c]}
+                              placeholder="—"
+                              onChange={(e) => setEloInput((prev) => ({ ...prev, [c]: e.target.value }))}
+                              data-testid={'fide-elo-' + c}
+                            />
+                          </label>
+                          <div className="fide-rp" data-testid={'fide-rp-' + c}>
+                            {fideRp[c] != null ? <>Desempeño FIDE <strong>{fideRp[c]}</strong></> : <span className="muted">Desempeño FIDE —</span>}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                   <table className="counts">
                     <thead>

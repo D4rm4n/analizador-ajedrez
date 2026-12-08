@@ -84,31 +84,26 @@ versión de Stockfish de un solo hilo.
 7. **Precisión**: cada jugada recibe `103.17 · e^(−0.0435 · pérdida) − 3.17`; la precisión de la partida combina la media
    ponderada por volatilidad y la media armónica (método de Lichess, muy similar al de chess.com).
 
-## Desempeño estimado y consejos de entrenamiento
+## Desempeño FIDE y consejos de entrenamiento
 
-En la pestaña **Resumen**, debajo de la precisión de cada jugador aparece **«Desempeño estimado ~NNNN»**, y más abajo
-(después de Sacrificios) una sección **💡 Consejos de entrenamiento** con un selector para ver los consejos de cada bando.
-Las jugadas de los consejos se pueden pulsar para verlas en el tablero.
+En la pestaña **Resumen**, debajo de la precisión aparece un cuadrito de **Desempeño FIDE**. El Elo de blancas y de
+negras se rellena solo con `WhiteElo` / `BlackElo` del PGN (se deja vacío si el jugador es BOT o tiene 3000 o más) y
+se puede editar. El desempeño se recalcula al cambiarlos.
 
-**Desempeño estimado (Elo).** Es una estimación aproximada de *una sola partida* (código en `src/coach.ts`).
-Una precisión alta no significa automáticamente un Elo alto: en una partida tranquila es habitual ver un 85–90 %
-sin haber jugado a nivel de maestro. Un 88 % en una sola partida suele corresponder más o menos a 1800–2000, no a 2600.
+La fórmula es la oficial de la FIDE: `Rp = Ra + dp`, donde `Ra` es el Elo del rival y `dp` sale de la tabla 8.1.1 del
+Reglamento de Ratings (la misma que la 1.4.9 / antigua 1.48 del Reglamento de Títulos), según el porcentaje de puntos.
+Con una sola partida: victoria → +800, tablas → 0, derrota → −800. La tabla completa está en `src/fide.ts` para poder
+calcular también un conjunto de partidas.
 
-1. *Estimación bruta*, si el PGN no trae un rating creíble: promedio de
-   - una escalera conservadora de precisión → Elo (88 % ≈ 1950), y
-   - una escalera de pérdida media en centipeones (p. ej. 77 cp ≈ 1500), también comprimida en la cola alta.
-2. *Ancla con el Elo del PGN* (parecido a la «Game Rating» de chess.com), cuando WhiteElo/BlackElo son usables.
-   Se ignoran títulos BOT/COMPUTER y ratings ≥ 3000 (el 3000 inicial de una cuenta BOT de Lichess).
-   Si los dos bandos tienen Elo, se parte de ese rating, se ajusta según el resultado frente al rival y según
-   la diferencia de precisión, y no puede alejarse más de ±400 puntos. Si solo un bando lo tiene, se promedia
-   con la estimación bruta, también limitado a ±400.
-3. Si hay menos de 10 jugadas no triviales (ni de libro ni forzadas), el número se acerca a 1500 y aparece la
-   nota «poca muestra».
+En **Mis gambitos**, si hay partidas con Elo del rival, se muestra el desempeño FIDE de ese conjunto (promedio de los
+Elos de los rivales + dp del porcentaje de puntos), y lo mismo en cada gambito.
 
-Puede variar varios cientos de puntos entre partidas.
+La **precisión** de cada bando se sigue calculando como antes, con Stockfish. Ya no hay un «desempeño estimado» a partir
+de la precisión.
 
-**Consejos de entrenamiento.** Se basan solo en la evaluación del motor (Errores y Errores graves). Salirse del libro no
-cuenta como error. Patrones detectados:
+**Consejos de entrenamiento.** Debajo de Sacrificios hay una sección **💡 Consejos de entrenamiento** con un selector
+para ver los consejos de cada bando. Las jugadas se pueden pulsar para verlas en el tablero. Se basan solo en la
+evaluación del motor (Errores y Errores graves). Salirse del libro no cuenta como error. Patrones detectados:
 
 - **Finales de peones**: un error en un final de solo reyes y peones (o un cambio que lleva a él) que hace perder la ventaja →
   «Cuenta el final de peones».
@@ -123,7 +118,7 @@ Cada consejo sugiere qué entrenar (práctica de finales y puzzles por tema de L
 
 En **Mis gambitos**, si abriste partidas desde ahí y las analizaste, aparece **🎯 Tus debilidades más repetidas**.
 
-Pruebas: `npm test` (cálculo del Elo —incluida una partida tipo Fritz con ancla— y detección de consejos con la partida
+Pruebas: `npm test` (desempeño FIDE —incluida la partida tipo Fritz— y detección de consejos con la partida
 Alejandro vs Grokie; el análisis de Stockfish a profundidad 20 está guardado en `tests/fixture-evals-alejandro-vs-grokie.json`).
 
 ## Sonidos

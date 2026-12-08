@@ -311,10 +311,7 @@ textarea { width: 100%; min-height: 120px; padding: 10px; resize: vertical; font
 .g-variants { line-height: 1.4; }
 .g-games { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; max-height: 240px; overflow: auto; }
 
-/* ---- Desempeño estimado y consejos de entrenamiento ---- */
-.acc-elo { margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(128, 128, 128, .35); font-size: 12px; }
-.acc-elo strong { font-size: 14px; }
-.acc-elo-note { font-size: 10px; opacity: .7; margin-top: 2px; }
+/* ---- Consejos de entrenamiento ---- */
 .coach { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .coach-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .coach h3 { margin: 0; font-size: 15px; }
@@ -334,3 +331,16 @@ textarea { width: 100%; min-height: 120px; padding: 10px; resize: vertical; font
 .g-weak { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
 .g-weak-title { font-weight: 800; font-size: 14.5px; }
 .g-weak ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+
+/* ---- Desempeño FIDE ---- */
+.fide { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel2); }
+.fide-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.fide h3 { margin: 0; font-size: 15px; }
+.fide-grid { display: flex; gap: 10px; }
+.fide-col { flex: 1; min-width: 0; }
+.fide-label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+.fide-label input { padding: 6px 8px; width: 100%; box-sizing: border-box; }
+.fide-rp { margin-top: 6px; font-size: 13px; }
+.fide-rp strong { font-size: 18px; font-weight: 800; }
+.fide-series { font-size: 13px; margin: 6px 0; }
+.fide-series strong { font-size: 16px; }

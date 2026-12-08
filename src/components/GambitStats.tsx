@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { fetchChessCom, fetchLichess, type ImportedGame } from './Importer';
-import { GAMBITS, detectGambit, loadAnalyzed, shortOpening } from '../gambits';
+import { GAMBITS, detectGambit, loadAnalyzed, shortOpening, type AnalyzedInfo } from '../gambits';
+import { TIP_INFO, type TipTag } from '../coach';
 
 interface Rec { n: number; w: number; d: number; l: number }
 const empty = (): Rec => ({ n: 0, w: 0, d: 0, l: 0 });
@@ -52,6 +53,8 @@ export default function GambitStats({ onPick }: { onPick: (g: ImportedGame) => v
     const analyzed = loadAnalyzed();
     const map = new Map<string, { total: Rec; w: Rec; b: Rec; games: (ImportedGame & { variant?: string })[]; errs: number[]; analyzed: number }>();
     for (const def of GAMBITS) map.set(def.key, { total: empty(), w: empty(), b: empty(), games: [], errs: [], analyzed: 0 });
+    const seen = new Set<string>();
+    const infos: AnalyzedInfo[] = [];
     for (const g of games) {
       if (g.result === 'other') continue;
       const [key, variant] = detectGambit(g);
@@ -63,15 +66,25 @@ export default function GambitStats({ onPick }: { onPick: (g: ImportedGame) => v
         else r.l++;
       }
       s.games.push({ ...g, variant });
-      const a = analyzed[g.url ?? g.id];
+      const key2 = g.url ?? g.id;
+      const a = analyzed[key2];
       if (a) {
         s.analyzed++;
         if (a.firstError !== null) s.errs.push(a.firstError);
+        if (!seen.has(key2)) {
+          seen.add(key2);
+          infos.push(a);
+        }
       }
     }
-    return map;
+    const withTips = infos.filter((a) => Array.isArray(a.weaknesses));
+    const tally = new Map<TipTag, number>();
+    for (const a of withTips) for (const t of new Set(a.weaknesses)) tally.set(t, (tally.get(t) ?? 0) + 1);
+    const weaknesses = [...tally.entries()].sort((x, y) => y[1] - x[1]);
+    return { map, weaknesses, withTips: withTips.length };
   }, [games]);
 
+  const groups = stats?.map ?? null;
   return (
     <div className="gambits" data-testid="gambits">
       <p className="muted">Estadísticas de tus gambitos en tus partidas recientes (chess.com: últimos 3 meses · Lichess: últimas 100). No hace falta el motor.</p>
@@ -92,14 +105,27 @@ export default function GambitStats({ onPick }: { onPick: (g: ImportedGame) => v
       {errors.map((e) => (
         <div key={e} className="error">{e}</div>
       ))}
-      {stats && (
+      {stats && groups && (
         <>
           <div className="small muted" data-testid="g-counts">
             {counts.chesscom} partidas de chess.com · {counts.lichess} de Lichess
           </div>
+          {stats.withTips > 0 && (
+            <div className="g-weak" data-testid="g-weaknesses">
+              <div className="g-weak-title">🎯 Tus debilidades más repetidas</div>
+              <div className="small muted">Según los consejos de las {stats.withTips} {stats.withTips === 1 ? 'partida analizada' : 'partidas analizadas'} que abriste desde aquí.</div>
+              <ul>
+                {stats.weaknesses.slice(0, 4).map(([t, n]) => (
+                  <li key={t}>
+                    {TIP_INFO[t].icon} <strong>{TIP_INFO[t].short}</strong>: en {n} de {stats.withTips} {stats.withTips === 1 ? 'partida' : 'partidas'}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="g-list">
             {GAMBITS.map((def) => {
-              const s = stats.get(def.key)!;
+              const s = groups.get(def.key)!;
               if (s.total.n === 0 && def.key !== 'none' && def.key !== 'other') {
                 return (
                   <div key={def.key} className="g-card empty" data-testid="g-card">

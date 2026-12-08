@@ -84,6 +84,42 @@ versión de Stockfish de un solo hilo.
 7. **Precisión**: cada jugada recibe `103.17 · e^(−0.0435 · pérdida) − 3.17`; la precisión de la partida combina la media
    ponderada por volatilidad y la media armónica (método de Lichess, muy similar al de chess.com).
 
+## Desempeño estimado y consejos de entrenamiento
+
+En la pestaña **Resumen**, debajo de la precisión de cada jugador aparece **«Desempeño estimado ~NNNN»**, y más abajo
+(después de Sacrificios) una sección **💡 Consejos de entrenamiento** con un selector para ver los consejos de cada bando.
+Las jugadas de los consejos se pueden pulsar para verlas en el tablero.
+
+**Desempeño estimado (Elo).** Es un promedio de dos estimaciones (código en `src/coach.ts`):
+
+1. *Por la precisión*: interpolación lineal por tramos sobre una escalera calibrada con las precisiones medianas por
+   nivel de rating publicadas para Lichess blitz (explainmychess.com, base abierta de Lichess 2026-09, misma fórmula de
+   precisión que esta app) y chess.com blitz. Ej.: 77,4 % → ~1500 · 83,4 % → ~2300.
+2. *Por la pérdida media en centipeones (ACPL)*: `Elo = 5189 − 849 · ln(ACPL en centipeones)`, curva calibrada sobre
+   14.307 partidas de Lichess. Las evaluaciones se limitan a ±1000 cp; no se cuentan jugadas de libro ni forzadas.
+
+Es una estimación aproximada de **una sola partida** (parecida a la «Game Rating» de chess.com, cuya fórmula no es pública)
+y puede variar varios cientos de puntos entre partidas. No usa el Elo de los jugadores.
+
+**Consejos de entrenamiento.** Se basan solo en la evaluación del motor (Errores y Errores graves). Salirse del libro no
+cuenta como error. Patrones detectados:
+
+- **Finales de peones**: un error en un final de solo reyes y peones (o un cambio que lleva a él) que hace perder la ventaja →
+  «Cuenta el final de peones».
+- **Torres**: la torre rival pasa varias jugadas en tu segunda/séptima fila, o mueves tu torre a una casilla pasiva cuando
+  el motor prefería una torre más activa.
+- **Seguridad del rey**: enroque largo con columnas del flanco de dama abiertas/semiabiertas seguido de jaques del rival,
+  o errores tras los que el rival tenía un jaque fuerte.
+- **Piezas colgadas y tácticas**: los errores más graves restantes, con la mejor jugada.
+- **Errores por fase**: cuántos errores hubo en apertura, medio juego y final.
+
+Cada consejo sugiere qué entrenar (práctica de finales y puzzles por tema de Lichess).
+
+En **Mis gambitos**, si abriste partidas desde ahí y las analizaste, aparece **🎯 Tus debilidades más repetidas**.
+
+Pruebas: `npm test` (cálculo del Elo y detección de consejos con la partida Alejandro vs Grokie; el análisis de Stockfish
+a profundidad 20 está guardado en `tests/fixture-evals-alejandro-vs-grokie.json`).
+
 ## Sonidos
 
 Los sonidos **no usan archivos de audio**: se sintetizan en el navegador con la Web Audio API

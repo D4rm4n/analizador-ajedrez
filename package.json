@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "book": "node scripts/build-book.mjs",
-    "test:e2e": "node tests/e2e.mjs"
+    "test:e2e": "node tests/e2e.mjs",
+    "test": "node --test tests/coach.test.mjs"
   },
   "dependencies": {
     "chess.js": "^1.4.0",

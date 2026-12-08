@@ -310,3 +310,26 @@ textarea { width: 100%; min-height: 120px; padding: 10px; resize: vertical; font
 .g-err strong { color: #ffa459; }
 .g-variants { line-height: 1.4; }
 .g-games { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; max-height: 240px; overflow: auto; }
+
+/* ---- Desempeño estimado y consejos de entrenamiento ---- */
+.acc-elo { margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(128, 128, 128, .35); font-size: 12px; }
+.acc-elo strong { font-size: 14px; }
+.coach { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.coach-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.coach h3 { margin: 0; font-size: 15px; }
+.small-seg button { font-size: 12px; padding: 3px 8px; }
+.tip { background: var(--panel2); border: 1px solid var(--line); border-left: 4px solid #d9a441; border-radius: 6px; padding: 7px 9px; display: flex; flex-direction: column; gap: 4px; }
+.tip-pawnEndgame { border-left-color: #e0703a; }
+.tip-rook { border-left-color: #5b9bd5; }
+.tip-kingSafety { border-left-color: #c77dff; }
+.tip-tactics { border-left-color: #fa412d; }
+.tip-phase { border-left-color: var(--green); }
+.tip-title { font-weight: 700; font-size: 13.5px; }
+.tip-body { font-size: 13px; line-height: 1.45; }
+.tip-move { display: inline; background: rgba(255, 255, 255, .08); border: none; border-radius: 4px; padding: 0 4px; margin: 0 1px; color: #fff; font-weight: 700; font-size: 13px; cursor: pointer; }
+.tip-move:hover { background: rgba(129, 182, 76, .35); }
+.tip-links { font-size: 12px; }
+.tip-links a { color: #a6d47a; }
+.g-weak { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.g-weak-title { font-weight: 800; font-size: 14.5px; }
+.g-weak ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }

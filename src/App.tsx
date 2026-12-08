@@ -12,6 +12,8 @@ import { START_FEN, classifyMove, gameAccuracy, lineToWhiteScore, materialBalanc
 import MaterialGraph from './components/MaterialGraph';
 import GambitStats from './components/GambitStats';
 import { saveAnalyzed } from './gambits';
+import CoachPanel from './components/CoachPanel';
+import { averageCpLoss, estimatedElo, trainingTips, weaknessTags } from './coach';
 import { CLASS_INFO, CLASS_ORDER, ClassIcon, fmtSan, type Notation } from './classes';
 import { SAMPLES } from './samples';
 import { DEFAULT_ENGINE, DEFAULT_SOUND, depthCapMs, usePersistent, type EngineSettings } from './settings';
@@ -45,6 +47,7 @@ export default function App() {
   const loadedMeta = useRef<{ id: string; userColor: Color } | null>(null);
   const [inputTab, setInputTab] = useState<'review' | 'gambits'>('review');
   const [elapsed, setElapsed] = useState(0);
+  const [userColor, setUserColor] = useState<Color | undefined>(undefined);
 
   // ---- análisis libre ----
   const [tree, setTree] = useState<VTree | null>(null);
@@ -84,6 +87,20 @@ export default function App() {
     [game, analyses, evals],
   );
 
+  const analysisComplete = !!game && status === 'done' && evals.length >= game.moves.length + 1 && evals.every(Boolean);
+  const perfElo = useMemo(() => {
+    const r: Record<Color, number | null> = { w: null, b: null };
+    if (!game || !analysisComplete) return r;
+    for (const c of ['w', 'b'] as Color[]) r[c] = estimatedElo(accuracy[c], averageCpLoss(game.moves, analyses, evals, c));
+    return r;
+  }, [game, analyses, evals, accuracy, analysisComplete]);
+  const tips = useMemo(() => {
+    const r: Record<Color, ReturnType<typeof trainingTips>> = { w: [], b: [] };
+    if (!game || !analysisComplete) return r;
+    for (const c of ['w', 'b'] as Color[]) r[c] = trainingTips(game, analyses, evals, c);
+    return r;
+  }, [game, analyses, evals, analysisComplete]);
+
   const start = useCallback(
     async (text: string, opts: { userColor?: Color; keepView?: boolean; gameId?: string } = {}) => {
       setError('');
@@ -96,7 +113,10 @@ export default function App() {
         return;
       }
       loadedPgn.current = text;
-      if (!opts.keepView) loadedMeta.current = opts.gameId && opts.userColor ? { id: opts.gameId, userColor: opts.userColor } : null;
+      if (!opts.keepView) {
+        loadedMeta.current = opts.gameId && opts.userColor ? { id: opts.gameId, userColor: opts.userColor } : null;
+        setUserColor(opts.userColor);
+      }
       const cfg = engineCfg;
       setUsedCfg(cfg);
       const run = ++runRef.current;
@@ -156,6 +176,7 @@ export default function App() {
             firstError: idx >= 0 ? parseInt(g.moves[idx].fenBefore.split(' ')[5] || '1', 10) : null,
             userColor: meta.userColor,
             accuracy: acc[meta.userColor],
+            weaknesses: weaknessTags(trainingTips(g, an, arr, meta.userColor)),
             at: Date.now(),
           });
         } catch {
@@ -660,6 +681,11 @@ export default function App() {
                         <div className="acc-name">{players[c].name}</div>
                         <div className="acc-val">{accuracy[c] !== null ? accuracy[c]!.toFixed(1) : '—'}</div>
                         <div className="acc-lbl">Precisión</div>
+                        {perfElo[c] !== null && (
+                          <div className="acc-elo" data-testid={'elo-' + c} title="Estimación aproximada según la precisión y la pérdida media de tus jugadas en esta partida. Puede variar bastante de una partida a otra.">
+                            Desempeño estimado <strong>~{perfElo[c]}</strong>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -747,6 +773,15 @@ export default function App() {
                       })}
                     </div>
                   </div>
+
+                  <CoachPanel
+                    tips={tips}
+                    names={{ w: players.w.name, b: players.b.name }}
+                    notation={notation}
+                    onSelect={(p) => { setPly(p); setTab('moves'); }}
+                    done={analysisComplete}
+                    userColor={userColor}
+                  />
 
                   <button className="btn primary big full" onClick={() => { setTab('moves'); if (ply === 0) go(1); }}>
                     Revisar jugada por jugada

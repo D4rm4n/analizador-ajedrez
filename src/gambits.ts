@@ -1,4 +1,5 @@
 import type { ImportedGame } from './components/Importer';
+import type { TipTag } from './coach';
 
 export interface GambitDef {
   key: string;
@@ -73,6 +74,8 @@ export interface AnalyzedInfo {
   firstError: number | null;
   userColor: 'w' | 'b';
   accuracy: number | null;
+  /** debilidades detectadas en tus jugadas (consejos de entrenamiento) */
+  weaknesses?: TipTag[];
   at: number;
 }
 const KEY = 'aa.analyzed';

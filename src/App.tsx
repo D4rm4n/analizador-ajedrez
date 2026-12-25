@@ -22,9 +22,10 @@ import { SAMPLES } from './samples';
 import { DEFAULT_ENGINE, DEFAULT_SOUND, depthCapMs, usePersistent, type EngineSettings } from './settings';
 import { play, setMuted, setVolume, soundForSan } from './sound';
 import { addLine, addMove, deleteNode, newTree, promote, type VTree } from './tree';
+import ErrorsPanel, { isAcceptable, uciToSan, type RetryState } from './components/ErrorsPanel';
 import type { Classification, Color, MoveAnalysis, ParsedGame, PositionEval, Score } from './types';
 
-type Tab = 'summary' | 'moves' | 'free';
+type Tab = 'summary' | 'moves' | 'errors' | 'free';
 const GOOD: Classification[] = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'forced'];
 
 export default function App() {
@@ -54,6 +55,11 @@ export default function App() {
   const [choiceKey, setChoiceKey] = useState('');
   const [elapsed, setElapsed] = useState(0);
   const [userColor, setUserColor] = useState<Color | undefined>(undefined);
+  // ---- pestaña Errores / Reintentar ----
+  const [errSel, setErrSel] = useState<number | null>(null);
+  const [retry, setRetry] = useState<RetryState>({ status: 'idle' });
+  const [retryFen, setRetryFen] = useState<{ fen: string; uci: string } | null>(null);
+  const [boardSync, setBoardSync] = useState(0);
 
   // ---- análisis libre ----
   const [tree, setTree] = useState<VTree | null>(null);
@@ -194,6 +200,9 @@ export default function App() {
         setOrientation(opts.userColor === 'b' ? 'black' : 'white');
         setTree(null);
         setWhy(null);
+        setErrSel(null);
+        setRetry({ status: 'idle' });
+        setRetryFen(null);
       }
       setShowInput(false);
       setStatus('loading');
@@ -460,6 +469,110 @@ export default function App() {
     start(g.pgn, { userColor: g.userColor, gameId: g.url ?? g.id });
   };
 
+
+  /* ---------------- pestaña Errores / Reintentar ---------------- */
+  const errorsMode = tab === 'errors' && !!game && !showInput;
+  const retryActive = errorsMode && errSel != null && retry.status !== 'idle';
+  const errorIndices = useMemo(() => {
+    if (!game) return [] as number[];
+    return game.moves.map((_, i) => i).filter((i) => {
+      const a = analyses[i];
+      return !!a && (a.classification === 'mistake' || a.classification === 'blunder');
+    });
+  }, [game, analyses]);
+
+  const selectError = useCallback(
+    (i: number) => {
+      if (!game) return;
+      setErrSel(i);
+      setRetry({ status: 'idle' });
+      setRetryFen(null);
+      setPly(i); // posición justo antes del error
+      setOrientation(game.moves[i].color === 'b' ? 'black' : 'white');
+    },
+    [game],
+  );
+
+  const startRetry = useCallback(() => {
+    if (errSel == null) return;
+    setRetry({ status: 'trying', attempts: 0 });
+    setRetryFen(null);
+    setPly(errSel);
+    setBoardSync((n) => n + 1);
+  }, [errSel]);
+
+  const exitRetry = useCallback(() => {
+    setRetry({ status: 'idle' });
+    setRetryFen(null);
+    setBoardSync((n) => n + 1);
+    if (errSel != null) setPly(errSel);
+  }, [errSel]);
+
+  const retryMove = useCallback(
+    (uci: string) => {
+      if (!game || errSel == null || retry.status !== 'trying') return;
+      const m = game.moves[errSel];
+      const an = analyses[errSel];
+      const san = uciToSan(m.fenBefore, uci);
+      if (!san) {
+        play('illegal');
+        setBoardSync((n) => n + 1);
+        return;
+      }
+      const res = isAcceptable(uci, evals[errSel], an?.bestUci);
+      if (res.ok) {
+        const c = new Chess(m.fenBefore);
+        c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+        setRetryFen({ fen: c.fen(), uci });
+        setRetry({ status: 'solved', san, equivalent: res.equivalent });
+        play(soundForSan(san));
+      } else {
+        setRetry({ status: 'trying', wrongSan: san, repeated: uci === m.uci, attempts: retry.attempts + 1 });
+        setBoardSync((n) => n + 1); // devolver la pieza a su sitio
+        play('illegal');
+      }
+    },
+    [game, errSel, retry, analyses, evals],
+  );
+
+  const revealSolution = useCallback(() => {
+    if (!game || errSel == null) return;
+    const an = analyses[errSel];
+    const m = game.moves[errSel];
+    if (an?.bestUci) {
+      const c = new Chess(m.fenBefore);
+      try {
+        c.move({ from: an.bestUci.slice(0, 2), to: an.bestUci.slice(2, 4), promotion: an.bestUci[4] });
+        setRetryFen({ fen: c.fen(), uci: an.bestUci });
+      } catch {
+        /* ignorar */
+      }
+    }
+    setRetry({ status: 'revealed' });
+  }, [game, errSel, analyses]);
+
+  // siguiente error del mismo bando que el seleccionado (o cualquiera si no hay más)
+  const nextErrorIndex = useMemo(() => {
+    if (errSel == null || !game) return null;
+    const same = errorIndices.filter((i) => game.moves[i].color === game.moves[errSel].color && i > errSel);
+    if (same.length) return same[0];
+    const later = errorIndices.filter((i) => i > errSel);
+    return later.length ? later[0] : null;
+  }, [errSel, game, errorIndices]);
+
+  const goNextError = useCallback(() => {
+    if (nextErrorIndex == null) return;
+    selectError(nextErrorIndex);
+    setRetry({ status: 'trying', attempts: 0 });
+  }, [nextErrorIndex, selectError]);
+
+  // si el usuario navega la partida con las flechas mientras reintenta, salir del modo
+  useEffect(() => {
+    if (retryActive && errSel != null && ply !== errSel && !retryFen) {
+      setRetry({ status: 'idle' });
+    }
+  }, [ply, retryActive, errSel, retryFen]);
+
   /* ---------------- datos de la posición mostrada ---------------- */
   const move = game && ply > 0 ? game.moves[ply - 1] : undefined;
   const an = ply > 0 ? analyses[ply - 1] : undefined;
@@ -494,6 +607,20 @@ export default function App() {
     const e0 = evals[ply];
     if (!move && e0?.lines[0]) arrows.push({ uci: e0.lines[0].pv[0], brush: 'best' });
     if (move && an) badge = { square: move.to, cls: an.classification };
+  }
+  if (errorsMode && errSel != null) {
+    // en la pestaña Errores no se muestra la flecha de la mejor jugada hasta resolver o ver la solución
+    arrows.length = 0;
+    badge = undefined;
+    if (retryFen && retry.status !== 'idle' && retry.status !== 'trying') {
+      fen = retryFen.fen;
+      lastMove = [retryFen.uci.slice(0, 2), retryFen.uci.slice(2, 4)];
+      boardScore = undefined;
+    } else if (game) {
+      fen = game.moves[errSel].fenBefore;
+      lastMove = errSel > 0 ? [game.moves[errSel - 1].from, game.moves[errSel - 1].to] : undefined;
+      boardScore = evals[errSel]?.white;
+    }
   }
   const inCheck = useMemo(() => {
     try {
@@ -625,7 +752,7 @@ export default function App() {
           <PlayerBar name={players[topColor].name} elo={players[topColor].elo} color={topColor} acc={freeMode ? null : accuracy[topColor]} />
           <div className="board-row">
             <EvalBar score={boardScore} orientation={orientation} />
-            <Board fen={fen} orientation={orientation} lastMove={lastMove} arrows={arrows} badge={badge} check={inCheck} onMove={freeMove} />
+            <Board key={retryActive ? "retry-" + boardSync : "board"} fen={fen} orientation={orientation} lastMove={lastMove} arrows={arrows} badge={badge} check={inCheck} syncKey={boardSync} onMove={retryActive ? (retry.status === 'trying' ? retryMove : undefined) : freeMove} />
           </div>
           <PlayerBar name={players[botColor].name} elo={players[botColor].elo} color={botColor} acc={freeMode ? null : accuracy[botColor]} />
         </section>
@@ -701,6 +828,17 @@ export default function App() {
                     <button className={tab === 'moves' ? 'on' : ''} onClick={() => selectTab('moves')} data-testid="tab-moves">
                       Análisis
                     </button>
+                    <button
+                      className={tab === 'errors' ? 'on' : ''}
+                      onClick={() => {
+                        selectTab('errors');
+                        setRetry({ status: 'idle' });
+                        setRetryFen(null);
+                      }}
+                      data-testid="tab-errors"
+                    >
+                      Errores
+                    </button>
                   </>
                 )}
                 <button className={tab === 'free' ? 'on' : ''} onClick={() => selectTab('free')} data-testid="tab-free">
@@ -752,10 +890,10 @@ export default function App() {
                       </div>
                     ))}
                   </div>
-                  <div className="fide" data-testid="game-level" title="Es el promedio de los Elos, ajustado por la diferencia de precisión (unos 18 puntos de Elo por cada punto de precisión). Unas tablas con la misma precisión dan un nivel parecido para los dos. Se limita a ±400 del promedio. Si el PGN no trae Elo, se usa una tabla conservadora.">
+                  <div className="fide" data-testid="game-level" title="Se calcula directamente con la precisión de cada bando: 50 % ≈ 800, 72 % ≈ 1450, 80 % ≈ 1750, 85 % ≈ 2000, 90 % ≈ 2300, 93 % ≈ 2500, 96 % ≈ 2680, 99 % ≈ 2850. No depende del Elo del PGN ni del resultado.">
                     <div className="fide-head">
                       <h3>Nivel en esta partida</h3>
-                      <span className="muted small">Elo del PGN, editable. Se ignora si es un BOT o 3000 o más.</span>
+                      <span className="muted small">Según la precisión de cada bando. El Elo del PGN solo se usa en Mi nivel.</span>
                     </div>
                     <div className="fide-grid">
                       {(['w', 'b'] as Color[]).map((c) => (
@@ -773,8 +911,9 @@ export default function App() {
                           <div className="fide-rp" data-testid={'level-' + c}>
                             {levels[c] != null ? (
                               <>
-                                Nivel en esta partida <strong>{levels[c]!.level}</strong>
-                                {levels[c]!.lowConfidence && <div className="acc-elo-note">poca muestra</div>}
+                                Nivel en esta partida <strong data-testid={'level-num-' + c}>{levels[c]!.level}</strong>
+                                <div className="level-tag" data-testid={'level-label-' + c}>{levels[c]!.label}</div>
+                                {levels[c]!.lowConfidence && <div className="acc-elo-note">poca muestra (menos de 10 jugadas juzgadas)</div>}
                               </>
                             ) : (
                               <span className="muted">Nivel en esta partida —</span>
@@ -929,6 +1068,25 @@ export default function App() {
                   <EvalGraph evals={evals} analyses={analyses} total={total} ply={ply} onSelect={(p) => go(p)} height={56} />
                   <MoveList game={game} analyses={analyses} ply={ply} onSelect={go} notation={notation} />
                 </div>
+              )}
+
+              {game && tab === 'errors' && (
+                <ErrorsPanel
+                  game={game}
+                  analyses={analyses}
+                  evals={evals}
+                  complete={analysisComplete}
+                  notation={notation}
+                  mySide={mySide ?? userColor ?? null}
+                  selected={errSel}
+                  onSelect={selectError}
+                  retry={retry}
+                  onRetryStart={startRetry}
+                  onRetryExit={exitRetry}
+                  onReveal={revealSolution}
+                  onNext={goNextError}
+                  hasNext={nextErrorIndex != null}
+                />
               )}
 
               {freeMode && tree && (

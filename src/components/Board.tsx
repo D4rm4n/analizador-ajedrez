@@ -18,6 +18,8 @@ interface Props {
   check?: boolean;
   /** si se indica, el usuario puede mover las piezas del bando que juega */
   onMove?: (uci: string) => void;
+  /** cambia para volver a dibujar la posición (p. ej. tras un intento fallido) */
+  syncKey?: number;
 }
 
 const PROMO = [
@@ -27,7 +29,7 @@ const PROMO = [
   { p: 'n', w: '♘', b: '♞', name: 'Caballo' },
 ];
 
-export default function Board({ fen, orientation, lastMove, arrows, badge, check, onMove }: Props) {
+export default function Board({ fen, orientation, lastMove, arrows, badge, check, onMove, syncKey }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const api = useRef<Api | null>(null);
   const onMoveRef = useRef(onMove);
@@ -114,7 +116,7 @@ export default function Board({ fen, orientation, lastMove, arrows, badge, check
     });
     api.current?.setAutoShapes(shapes);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fen, orientation, lastMove?.[0], lastMove?.[1], JSON.stringify(arrows), check, !!onMove, dests, reset]);
+  }, [fen, orientation, lastMove?.[0], lastMove?.[1], JSON.stringify(arrows), check, !!onMove, dests, reset, syncKey]);
 
   let badgeStyle: React.CSSProperties | undefined;
   if (badge) {

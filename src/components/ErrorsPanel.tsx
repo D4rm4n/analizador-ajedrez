@@ -37,6 +37,8 @@ interface Props {
   onReveal: () => void;
   onNext: () => void;
   hasNext: boolean;
+  /** errores ya resueltos (índice de jugada) */
+  solved: Record<number, { san: string; equivalent: boolean }>;
 }
 
 function readKey(): string {
@@ -211,7 +213,7 @@ export default function ErrorsPanel(p: Props) {
       <div className="errors-head">
         <div>
           <strong>Errores y blunders</strong>
-          <div className="muted small">Toca un error: el tablero salta a la posición justo antes. Luego pulsa «Reintentar» para buscar la jugada buena.</div>
+          <div className="muted small">Toca un error y mueve en el tablero la jugada que crees que era la mejor.</div>
         </div>
         <div className="seg err-filter" data-testid="errors-filter">
           {(['w', 'b', 'both'] as const).map((f) => (
@@ -220,6 +222,11 @@ export default function ErrorsPanel(p: Props) {
             </button>
           ))}
         </div>
+        {list.length > 0 && (
+          <div className="err-solved-count" data-testid="errors-solved-count">
+            Resueltos: {list.filter((e) => p.solved[e.index]).length} / {list.length}
+          </div>
+        )}
       </div>
 
       {!p.complete && <div className="muted small" data-testid="errors-progress">El análisis todavía está en curso; la lista se completa al terminar.</div>}
@@ -236,7 +243,11 @@ export default function ErrorsPanel(p: Props) {
             return (
               <li key={e.index}>
                 <button className={'err-item' + (active ? ' active' : '')} onClick={() => p.onSelect(e.index)} data-testid={'error-item-' + e.index}>
-                  <ClassIcon cls={e.cls} size={22} />
+                  {p.solved[e.index] ? (
+                    <span className="err-solved-mark" title="Resuelto" data-testid={'error-solved-' + e.index}>✓</span>
+                  ) : (
+                    <ClassIcon cls={e.cls} size={22} />
+                  )}
                   <span className="err-move">
                     {label(e.index)} {fmtSan(m.san, notation, m.color)}
                   </span>
@@ -280,17 +291,23 @@ export default function ErrorsPanel(p: Props) {
                 </div>
               )}
               {p.retry.status === 'trying' && p.retry.wrongSan && (
-                <div data-testid="retry-wrong">
-                  {p.retry.repeated
-                    ? '✗ Esa es la misma jugada de la partida. '
-                    : `✗ ${fmtSan(p.retry.wrongSan, notation, selMove.color)} no es la mejor. `}
-                  Intenta otra vez{p.retry.attempts > 1 ? ` (llevas ${p.retry.attempts} intentos)` : ''}.
+                <div className="retry-msg bad" data-testid="retry-wrong">
+                  <span className="retry-msg-icon">✗</span>
+                  <span>
+                    <strong>{p.retry.repeated ? 'Esa fue la de la partida — inténtalo de nuevo' : 'Inténtalo de nuevo'}</strong>
+                    {!p.retry.repeated && <span> {fmtSan(p.retry.wrongSan, notation, selMove.color)} no es la mejor jugada.</span>}
+                    {p.retry.attempts > 1 && <span className="muted small"> (llevas {p.retry.attempts} intentos)</span>}
+                  </span>
                 </div>
               )}
               {p.retry.status === 'solved' && (
-                <div data-testid="retry-correct">
-                  ✓ ¡Muy bien! {fmtSan(p.retry.san, notation, selMove.color)} {p.retry.equivalent ? 'es prácticamente igual de buena que la mejor jugada' : 'es la mejor jugada'}.
+                <div className="retry-msg good" data-testid="retry-correct">
+                  <span className="retry-msg-icon">✓</span>
+                  <span>
+                    <strong>¡Muy bien! Resolviste el error</strong>{' '}
+                    {fmtSan(p.retry.san, notation, selMove.color)} {p.retry.equivalent ? 'es prácticamente igual de buena que la mejor jugada' : 'es la mejor jugada'}.
                   {bestLine && <div className="retry-line">Línea ganadora: {bestLine}</div>}
+                  </span>
                 </div>
               )}
               {p.retry.status === 'revealed' && (
@@ -308,7 +325,7 @@ export default function ErrorsPanel(p: Props) {
                 )}
                 {(p.retry.status === 'solved' || p.retry.status === 'revealed') && (
                   <button className="btn ghost" onClick={p.onRetryStart} data-testid="retry-again">
-                    Reintentar otra vez
+                    🔁 Reintentar
                   </button>
                 )}
                 {p.hasNext && (

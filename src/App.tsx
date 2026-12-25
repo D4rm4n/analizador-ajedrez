@@ -17,7 +17,7 @@ import CoachPanel from './components/CoachPanel';
 import { trainingTips, weaknessTags } from './coach';
 import { gameLevels, parseEloInput, usableElo } from './fide';
 import { PACE_LABELS, PACE_ORDER, classifyTimeControl, dateFromHeaders, detectUserColor, historyIds, upsertHistory, type Pace } from './history';
-import { CLASS_INFO, CLASS_ORDER, ClassIcon, fmtSan, type Notation } from './classes';
+import { CLASS_INFO, CLASS_ORDER, ClassIcon, fmtLine, fmtSan, type Notation } from './classes';
 import { SAMPLES } from './samples';
 import { DEFAULT_ENGINE, DEFAULT_SOUND, depthCapMs, usePersistent, type EngineSettings } from './settings';
 import { play, setMuted, setVolume, soundForSan } from './sound';
@@ -60,6 +60,11 @@ export default function App() {
   const [retry, setRetry] = useState<RetryState>({ status: 'idle' });
   const [retryFen, setRetryFen] = useState<{ fen: string; uci: string } | null>(null);
   const [boardSync, setBoardSync] = useState(0);
+  // jugada fallida mostrada un instante antes de devolver la pieza
+  const [wrongPreview, setWrongPreview] = useState<{ fen: string; uci: string } | null>(null);
+  const wrongTimer = useRef<number | null>(null);
+  // errores resueltos en esta partida (índice de jugada -> jugada acertada)
+  const [solvedMap, setSolvedMap] = useState<Record<number, { san: string; equivalent: boolean }>>({});
 
   // ---- análisis libre ----
   const [tree, setTree] = useState<VTree | null>(null);
@@ -203,6 +208,8 @@ export default function App() {
         setErrSel(null);
         setRetry({ status: 'idle' });
         setRetryFen(null);
+        setWrongPreview(null);
+        setSolvedMap({});
       }
       setShowInput(false);
       setStatus('loading');
@@ -481,20 +488,50 @@ export default function App() {
     });
   }, [game, analyses]);
 
+  const clearWrongTimer = () => {
+    if (wrongTimer.current != null) {
+      window.clearTimeout(wrongTimer.current);
+      wrongTimer.current = null;
+    }
+  };
+
   const selectError = useCallback(
     (i: number) => {
       if (!game) return;
+      clearWrongTimer();
+      setWrongPreview(null);
       setErrSel(i);
-      setRetry({ status: 'idle' });
       setRetryFen(null);
       setPly(i); // posición justo antes del error
       setOrientation(game.moves[i].color === 'b' ? 'black' : 'white');
+      const solved = solvedMap[i];
+      if (solved) {
+        // ya resuelto: se muestra la felicitación; «Reintentar» permite volver a intentarlo
+        const an = analyses[i];
+        const m = game.moves[i];
+        if (an?.bestUci) {
+          const c = new Chess(m.fenBefore);
+          try {
+            c.move({ from: an.bestUci.slice(0, 2), to: an.bestUci.slice(2, 4), promotion: an.bestUci[4] });
+            setRetryFen({ fen: c.fen(), uci: an.bestUci });
+          } catch {
+            /* ignorar */
+          }
+        }
+        setRetry({ status: 'solved', san: solved.san, equivalent: solved.equivalent });
+      } else {
+        // sin resolver: el tablero queda listo para intentar la jugada directamente
+        setRetry({ status: 'trying', attempts: 0 });
+      }
+      setBoardSync((n) => n + 1);
     },
-    [game],
+    [game, solvedMap, analyses],
   );
 
   const startRetry = useCallback(() => {
     if (errSel == null) return;
+    clearWrongTimer();
+    setWrongPreview(null);
     setRetry({ status: 'trying', attempts: 0 });
     setRetryFen(null);
     setPly(errSel);
@@ -502,6 +539,8 @@ export default function App() {
   }, [errSel]);
 
   const exitRetry = useCallback(() => {
+    clearWrongTimer();
+    setWrongPreview(null);
     setRetry({ status: 'idle' });
     setRetryFen(null);
     setBoardSync((n) => n + 1);
@@ -510,7 +549,7 @@ export default function App() {
 
   const retryMove = useCallback(
     (uci: string) => {
-      if (!game || errSel == null || retry.status !== 'trying') return;
+      if (!game || errSel == null || retry.status !== 'trying' || wrongPreview) return;
       const m = game.moves[errSel];
       const an = analyses[errSel];
       const san = uciToSan(m.fenBefore, uci);
@@ -525,18 +564,30 @@ export default function App() {
         c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
         setRetryFen({ fen: c.fen(), uci });
         setRetry({ status: 'solved', san, equivalent: res.equivalent });
+        setSolvedMap((prev) => ({ ...prev, [errSel]: { san, equivalent: res.equivalent } }));
         play(soundForSan(san));
       } else {
+        // mostrar la jugada fallida un instante y luego devolver la pieza
+        const c = new Chess(m.fenBefore);
+        c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+        setWrongPreview({ fen: c.fen(), uci });
         setRetry({ status: 'trying', wrongSan: san, repeated: uci === m.uci, attempts: retry.attempts + 1 });
-        setBoardSync((n) => n + 1); // devolver la pieza a su sitio
         play('illegal');
+        clearWrongTimer();
+        wrongTimer.current = window.setTimeout(() => {
+          wrongTimer.current = null;
+          setWrongPreview(null);
+          setBoardSync((n) => n + 1); // devolver la pieza a su sitio
+        }, 450);
       }
     },
-    [game, errSel, retry, analyses, evals],
+    [game, errSel, retry, analyses, evals, wrongPreview],
   );
 
   const revealSolution = useCallback(() => {
     if (!game || errSel == null) return;
+    clearWrongTimer();
+    setWrongPreview(null);
     const an = analyses[errSel];
     const m = game.moves[errSel];
     if (an?.bestUci) {
@@ -616,6 +667,10 @@ export default function App() {
       fen = retryFen.fen;
       lastMove = [retryFen.uci.slice(0, 2), retryFen.uci.slice(2, 4)];
       boardScore = undefined;
+    } else if (wrongPreview && retry.status === 'trying') {
+      fen = wrongPreview.fen;
+      lastMove = [wrongPreview.uci.slice(0, 2), wrongPreview.uci.slice(2, 4)];
+      boardScore = evals[errSel]?.white;
     } else if (game) {
       fen = game.moves[errSel].fenBefore;
       lastMove = errSel > 0 ? [game.moves[errSel - 1].from, game.moves[errSel - 1].to] : undefined;
@@ -750,6 +805,27 @@ export default function App() {
       <main className="layout">
         <section className="board-area">
           <PlayerBar name={players[topColor].name} elo={players[topColor].elo} color={topColor} acc={freeMode ? null : accuracy[topColor]} />
+          {retryActive && errSel != null && game && retry.status === 'trying' && retry.wrongSan && (
+            <div className="retry-banner bad" data-testid="board-feedback" data-kind="wrong">
+              <span className="retry-banner-icon">✗</span>
+              <span>
+                <strong>{retry.repeated ? 'Esa fue la de la partida — inténtalo de nuevo' : 'Inténtalo de nuevo'}</strong>
+                {!retry.repeated && <span className="retry-banner-sub"> {fmtSan(retry.wrongSan, notation, game.moves[errSel].color)} no es la mejor jugada.</span>}
+              </span>
+            </div>
+          )}
+          {retryActive && errSel != null && game && retry.status === 'solved' && (
+            <div className="retry-banner good" data-testid="board-feedback" data-kind="solved">
+              <span className="retry-banner-icon">✓</span>
+              <span>
+                <strong>¡Muy bien! Resolviste el error</strong>
+                <span className="retry-banner-sub">
+                  {' '}{fmtSan(retry.san, notation, game.moves[errSel].color)} {retry.equivalent ? 'es prácticamente igual de buena que la mejor jugada' : 'es la mejor jugada'}.
+                  {analyses[errSel]?.bestLineSan.length ? ' Línea: ' + fmtLine(analyses[errSel]!.bestLineSan.slice(0, 8), game.moves[errSel].fenBefore, notation) : ''}
+                </span>
+              </span>
+            </div>
+          )}
           <div className="board-row">
             <EvalBar score={boardScore} orientation={orientation} />
             <Board key={retryActive ? "retry-" + boardSync : "board"} fen={fen} orientation={orientation} lastMove={lastMove} arrows={arrows} badge={badge} check={inCheck} syncKey={boardSync} onMove={retryActive ? (retry.status === 'trying' ? retryMove : undefined) : freeMove} />
@@ -1086,6 +1162,7 @@ export default function App() {
                   onReveal={revealSolution}
                   onNext={goNextError}
                   hasNext={nextErrorIndex != null}
+                  solved={solvedMap}
                 />
               )}
 

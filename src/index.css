@@ -397,3 +397,23 @@ textarea { width: 100%; min-height: 120px; padding: 10px; resize: vertical; font
 .claude-key summary { cursor: pointer; color: var(--muted); }
 .claude-key-body { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .claude-key-body input { padding: 6px 8px; }
+
+/* Avisos de Reintentar junto al tablero */
+.retry-banner { min-height: 34px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; border-radius: 8px; padding: 10px 14px; font-size: 15px; line-height: 1.35; animation: retry-pop .25s ease-out; }
+.retry-banner.good { background: #2f4a22; border: 2px solid #81b64c; color: #eaf6dc; }
+.retry-banner.bad { background: #4d2320; border: 2px solid #fa412d; color: #ffe3df; }
+.retry-banner-icon { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; font-size: 24px; font-weight: 900; color: #fff; }
+.retry-banner.good .retry-banner-icon { background: #81b64c; }
+.retry-banner.bad .retry-banner-icon { background: #fa412d; }
+.retry-banner strong { font-size: 18px; }
+.retry-banner-sub { font-weight: 400; font-size: 13.5px; }
+@keyframes retry-pop { from { transform: scale(.96); opacity: .4; } to { transform: scale(1); opacity: 1; } }
+.retry-msg { display: flex; align-items: flex-start; gap: 10px; border-radius: 6px; padding: 8px 10px; }
+.retry-msg.good { background: #2f4a22; color: #eaf6dc; }
+.retry-msg.bad { background: #4d2320; color: #ffe3df; }
+.retry-box [data-testid=retry-wrong] { color: #ffe3df; }
+.retry-msg-icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; font-size: 21px; font-weight: 900; color: #fff; }
+.retry-msg.good .retry-msg-icon { background: #81b64c; }
+.retry-msg.bad .retry-msg-icon { background: #fa412d; }
+.err-solved-mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #81b64c; color: #fff; font-weight: 900; font-size: 15px; }
+.err-solved-count { align-self: flex-start; font-weight: 700; font-size: 13px; color: var(--green); background: #2f3328; border-radius: 999px; padding: 3px 10px; }

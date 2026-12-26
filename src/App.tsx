@@ -1151,7 +1151,7 @@ export default function App() {
 
               {game && tab === 'moves' && (
                 <div className="review">
-                  <MoveCard ply={ply} game={game} an={an} ev={evals[ply]} notation={notation} onWhy={whyAnalyze} />
+                  <MoveCard ply={ply} game={game} an={an} ev={evals[ply]} evBefore={ply > 0 ? evals[ply - 1] : undefined} notation={notation} onWhy={whyAnalyze} />
                   <EvalGraph evals={evals} analyses={analyses} total={total} ply={ply} onSelect={(p) => go(p)} height={56} />
                   <MoveList game={game} analyses={analyses} ply={ply} onSelect={go} notation={notation} />
                 </div>

@@ -424,3 +424,4 @@ textarea { width: 100%; min-height: 120px; padding: 10px; resize: vertical; font
 .gm-head h3 { margin: 0; font-size: 15px; }
 .gm-side button { background: transparent; border: 0; padding: 5px 12px; border-radius: 5px; color: var(--muted); font-weight: 600; font-size: 13px; }
 .gm-side button.on { background: #3c3a37; color: #fff; }
+.move-claude { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }

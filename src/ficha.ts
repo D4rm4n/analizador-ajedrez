@@ -147,6 +147,10 @@ export interface FichaErrorInput {
   playedSan: string;
   /** clasificación */
   cls: 'mistake' | 'blunder';
+  /** etiqueta libre de la clasificación (p. ej. Brillante); si falta se usa error/blunder */
+  clsLabel?: string;
+  /** texto para la posición: error (por defecto) o jugada */
+  contexto?: 'error' | 'jugada';
   evalBefore?: Score;
   evalAfter?: Score;
   /** mejor jugada de Stockfish (SAN inglés) */
@@ -165,7 +169,7 @@ export function buildFichaError(i: FichaErrorInput): string {
   const inv = inventario(c);
   const out: string[] = [];
   out.push('FICHA EXACTA VERIFICADA (generada por chess.js y Stockfish; es la única fuente de verdad sobre el tablero)');
-  out.push('Posición ANTES del error (FEN): ' + i.fenBefore);
+  out.push('Posición ANTES de la ' + (i.contexto === 'jugada' ? 'jugada' : 'error') + ' (FEN): ' + i.fenBefore);
   out.push('Jugada número ' + (parts[5] || '1') + '. Le toca mover a: ' + turno + '.');
   out.push('Jaque: ' + (c.isCheck() ? 'SÍ, ' + turno.toLowerCase() + ' están en jaque' : 'no') + '.');
   out.push('Enroque: blancas ' + enroque(c, 'w') + '; negras ' + enroque(c, 'b') + '.');
@@ -178,7 +182,7 @@ export function buildFichaError(i: FichaErrorInput): string {
   for (const h of hechos(c)) out.push('- ' + h);
   out.push('');
   out.push('LA JUGADA QUE SE HIZO EN LA PARTIDA:');
-  out.push('- Jugada: ' + etiquetaJugada(i.fenBefore, i.playedSan) + ' (clasificada por Stockfish como ' + (i.cls === 'blunder' ? 'error grave / blunder' : 'error') + ')');
+  out.push('- Jugada: ' + etiquetaJugada(i.fenBefore, i.playedSan) + ' (clasificada por Stockfish como ' + (i.clsLabel ?? (i.cls === 'blunder' ? 'error grave / blunder' : 'error')) + ')');
   out.push('- Evaluación antes de la jugada: ' + evalEs(i.evalBefore));
   out.push('- Evaluación después de la jugada: ' + evalEs(i.evalAfter));
   if (i.punishLineSan.length) {
@@ -189,10 +193,10 @@ export function buildFichaError(i: FichaErrorInput): string {
     } catch {
       /* ignorar */
     }
-    out.push('- Cómo sigue Stockfish tras esa jugada (castigo del rival): ' + lineaEs(i.fenBefore, i.punishLineSan));
+    out.push('- Cómo sigue Stockfish tras esa jugada ' + (i.contexto === 'jugada' ? '' : '(castigo del rival)') + ': ' + lineaEs(i.fenBefore, i.punishLineSan));
   }
   out.push('');
-  out.push('ÚNICA LÍNEA DE STOCKFISH (la principal, desde la posición antes del error):');
+  out.push('ÚNICA LÍNEA DE STOCKFISH (la principal, desde la posición antes de la ' + (i.contexto === 'jugada' ? 'jugada' : 'error') + '):');
   out.push('- Mejor jugada: ' + (i.bestSan ? etiquetaJugada(i.fenBefore, i.bestSan) : 'desconocida'));
   if (i.bestLineSan.length) out.push('- Variante principal: ' + lineaEs(i.fenBefore, i.bestLineSan));
   return out.join('\n');
@@ -210,5 +214,20 @@ Explica en exactamente 3 puntos breves:
 1. Por qué fue un error: qué cedió, qué dejó colgado o qué permitió concretamente la jugada que se hizo (usa el castigo del rival si aparece en la ficha).
 2. Por qué la jugada buena era superior: la idea y el plan concreto en palabras humanas.
 3. Qué debes mejorar en posiciones así: un hábito concreto (buscar más actividad, ser más sólido, preparar mejor el ataque antes de lanzarlo, frenar el contrajuego rival, revisar las amenazas del rival antes de mover, etc.).
+
+Formato: tres párrafos numerados "1.", "2." y "3." con un título corto en negrita.`;
+
+export const CLAUDE_SYSTEM_GOOD = `Eres un coach de ajedrez que habla en español natural y cercano con un jugador de club que quiere mejorar. Te doy una FICHA EXACTA VERIFICADA (chess.js + Stockfish) de la posición justo antes de una jugada buena de la partida (brillante, genial, mejor, excelente, buena, de libro o forzada).
+
+Reglas estrictas:
+- La ficha es la única fuente de verdad. Está PROHIBIDO mencionar piezas o casillas que no estén en el Inventario Exacto, e inventar jugadas que no sean legales.
+- No calcules por tu cuenta ni propongas otra jugada distinta a la de Stockfish.
+- Usa notación española (C = caballo, A = alfil, T = torre, D = dama, R = rey).
+- Sé breve y claro: nada de introducciones ni despedidas.
+
+Explica en exactamente 3 puntos breves:
+1. Qué hace esta jugada: qué logra concretamente en la posición (desarrollo, ataque, defensa, ganancia de material, mejora de una pieza, etc.).
+2. Por qué es tan fuerte: la idea detrás, comparándola con lo que permitía la posición.
+3. Cuál es el plan que desbloquea: qué debe hacer ese bando en las siguientes jugadas, en palabras humanas.
 
 Formato: tres párrafos numerados "1.", "2." y "3." con un título corto en negrita.`;

@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import { formatScore } from '../analysis';
 import { CLASS_INFO, ClassIcon, fmtLine, fmtSan, type Notation } from '../classes';
 import type { Color, MoveAnalysis, ParsedGame, PositionEval } from '../types';
+import MoveClaude from './MoveClaude';
 
 export function PlayerBar({ name, elo, color, acc }: { name: string; elo?: string; color: Color; acc: number | null }) {
   return (
@@ -15,7 +16,7 @@ export function PlayerBar({ name, elo, color, acc }: { name: string; elo?: strin
   );
 }
 
-export function MoveCard({ ply, game, an, ev, notation, onWhy }: { ply: number; game: ParsedGame; an?: MoveAnalysis; ev?: PositionEval; notation: Notation; onWhy: (ply: number) => void }) {
+export function MoveCard({ ply, game, an, ev, evBefore, notation, onWhy }: { ply: number; game: ParsedGame; an?: MoveAnalysis; ev?: PositionEval; notation: Notation; evBefore?: PositionEval; onWhy: (ply: number) => void }) {
   const move = ply > 0 ? game.moves[ply - 1] : undefined;
   const evalChip = <span className={'eval-chip ' + (ev && (ev.white.kind === 'mate' ? ev.white.v > 0 || ev.white.mated === 'b' : ev.white.v >= 0) ? 'w' : 'b')} data-testid="move-eval">{ev ? formatScore(ev.white) : '…'}</span>;
   if (!move) {
@@ -83,6 +84,7 @@ export function MoveCard({ ply, game, an, ev, notation, onWhy }: { ply: number; 
           <span className="muted">Línea del motor:</span> {fmtLine(an.afterLineSan, move.fenAfter, notation)}
         </div>
       )}
+      <MoveClaude move={move} an={an} evalBefore={evBefore} evalAfter={ev} />
       <div className="mc-actions">
         <button className={'btn why-btn' + (WHY_LABEL[an.classification] ? ' bad' : '')} onClick={() => onWhy(ply)} data-testid="why-btn">
           {WHY_LABEL[an.classification] ?? 'Explorar esta jugada'} · Analizar

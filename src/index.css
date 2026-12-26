@@ -417,3 +417,10 @@ textarea { width: 100%; min-height: 120px; padding: 10px; resize: vertical; font
 .retry-msg.bad .retry-msg-icon { background: #fa412d; }
 .err-solved-mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #81b64c; color: #fff; font-weight: 900; font-size: 15px; }
 .err-solved-count { align-self: flex-start; font-weight: 700; font-size: 13px; color: var(--green); background: #2f3328; border-radius: 999px; padding: 3px 10px; }
+
+/* Diagnóstico del Gran Maestro */
+.gm-card { border: 1px solid #c96442; border-radius: 8px; padding: 10px 12px; background: var(--panel2); display: flex; flex-direction: column; gap: 8px; }
+.gm-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.gm-head h3 { margin: 0; font-size: 15px; }
+.gm-side button { background: transparent; border: 0; padding: 5px 12px; border-radius: 5px; color: var(--muted); font-weight: 600; font-size: 13px; }
+.gm-side button.on { background: #3c3a37; color: #fff; }

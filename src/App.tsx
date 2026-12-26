@@ -22,6 +22,7 @@ import { SAMPLES } from './samples';
 import { DEFAULT_ENGINE, DEFAULT_SOUND, depthCapMs, usePersistent, type EngineSettings } from './settings';
 import { play, setMuted, setVolume, soundForSan } from './sound';
 import { addLine, addMove, deleteNode, newTree, promote, type VTree } from './tree';
+import GmDiagnosis from './components/GmDiagnosis';
 import ErrorsPanel, { isAcceptable, uciToSan, type RetryState } from './components/ErrorsPanel';
 import type { Classification, Color, MoveAnalysis, ParsedGame, PositionEval, Score } from './types';
 
@@ -1054,6 +1055,16 @@ export default function App() {
                       ))}
                     </tbody>
                   </table>
+
+                  <GmDiagnosis
+                    game={game}
+                    analyses={analyses}
+                    evals={evals}
+                    complete={analysisComplete}
+                    accuracy={accuracy}
+                    levels={levels}
+                    mySide={mySide ?? userColor ?? null}
+                  />
 
                   <div className="sacs" data-testid="sacrifices">
                     <div className="sacs-head">

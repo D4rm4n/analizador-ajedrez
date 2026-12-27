@@ -23,10 +23,11 @@ import { DEFAULT_ENGINE, DEFAULT_SOUND, depthCapMs, usePersistent, type EngineSe
 import { play, setMuted, setVolume, soundForSan } from './sound';
 import { addLine, addMove, deleteNode, newTree, promote, type VTree } from './tree';
 import GmDiagnosis from './components/GmDiagnosis';
+import ChatClaude from './components/ChatClaude';
 import ErrorsPanel, { isAcceptable, uciToSan, type RetryState } from './components/ErrorsPanel';
 import type { Classification, Color, MoveAnalysis, ParsedGame, PositionEval, Score } from './types';
 
-type Tab = 'summary' | 'moves' | 'errors' | 'free';
+type Tab = 'summary' | 'moves' | 'errors' | 'chat' | 'free';
 const GOOD: Classification[] = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'forced'];
 
 export default function App() {
@@ -916,7 +917,15 @@ export default function App() {
                     >
                       Errores
                     </button>
+                    <button className={tab === 'chat' ? 'on' : ''} onClick={() => selectTab('chat')} data-testid="tab-chat">
+                      Chat
+                    </button>
                   </>
+                )}
+                {!game && (
+                  <button className={tab === 'chat' ? 'on' : ''} onClick={() => selectTab('chat')} data-testid="tab-chat">
+                    Chat
+                  </button>
                 )}
                 <button className={tab === 'free' ? 'on' : ''} onClick={() => selectTab('free')} data-testid="tab-free">
                   Análisis libre
@@ -1174,6 +1183,19 @@ export default function App() {
                   onNext={goNextError}
                   hasNext={nextErrorIndex != null}
                   solved={solvedMap}
+                />
+              )}
+
+              {tab === 'chat' && (
+                <ChatClaude
+                  game={game}
+                  analyses={analyses}
+                  evals={evals}
+                  complete={analysisComplete}
+                  accuracy={accuracy}
+                  levels={levels}
+                  mySide={mySide ?? userColor ?? null}
+                  ply={ply}
                 />
               )}
 

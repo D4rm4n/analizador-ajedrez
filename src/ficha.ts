@@ -140,6 +140,31 @@ function hechos(c: Chess): string[] {
   return lineas;
 }
 
+/** Ficha exacta de la posición que está AHORA en el tablero (después de la jugada seleccionada). */
+export function buildFichaPosicion(fen: string, evalNow?: Score, bestLineSan: string[] = []): string {
+  const c = new Chess(fen);
+  const parts = fen.split(' ');
+  const turno = parts[1] === 'b' ? 'Negras' : 'Blancas';
+  const inv = inventario(c);
+  const out: string[] = [];
+  out.push('POSICIÓN ACTUAL EN EL TABLERO (después de la jugada seleccionada; FEN): ' + fen);
+  if (c.isCheckmate()) out.push('La posición es jaque mate.');
+  else if (c.isStalemate() || c.isDraw()) out.push('La posición es tablas (ahogado o tablas por regla).');
+  else out.push('Jugada número ' + (parts[5] || '1') + '. Le toca mover a: ' + turno + '.');
+  out.push('Jaque: ' + (c.isCheck() ? 'SÍ, ' + turno.toLowerCase() + ' están en jaque' : 'no') + '.');
+  out.push('Enroque: blancas ' + enroque(c, 'w') + '; negras ' + enroque(c, 'b') + '.');
+  out.push('Evaluación de Stockfish de esta posición: ' + evalEs(evalNow));
+  out.push('Inventario exacto de piezas:');
+  out.push('- ' + inv.blancas);
+  out.push('- ' + inv.negras);
+  if (!c.isGameOver()) {
+    out.push('Hechos tácticos verificados en esta posición:');
+    for (const h of hechos(c)) out.push('- ' + h);
+  }
+  if (bestLineSan.length) out.push('Única línea de Stockfish desde esta posición: ' + lineaEs(fen, bestLineSan));
+  return out.join('\n');
+}
+
 export interface FichaErrorInput {
   /** FEN justo antes del error */
   fenBefore: string;
